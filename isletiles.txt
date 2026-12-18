@@ -1,0 +1,123 @@
+function canvasTexture(data,n,tile=true){
+ const tex=new T.DataTexture(data,n,n,T.RGBAFormat);
+ tex.generateMipmaps=true;tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter;tex.anisotropy=4;
+ if(tile)tex.wrapS=tex.wrapT=T.RepeatWrapping;
+ tex.needsUpdate=true;return tex;
+}
+function paint(){
+ const random=rng(54),n=512,data=new Uint8Array(n*n*4),noise=new Float32Array(n*n);
+ for(let m of [4,8,16,32,64,128]){
+  const cells=Float32Array.from({length:m*m},()=>random()-.5);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+   let x=i*m/n,y=j*m/n,u=x|0,v=y|0,a=smooth(0,1,x-u),b=smooth(0,1,y-v);
+   const get=(x1,y1)=>cells[x1%m+m*(y1%m)];
+   noise[i+n*j]+=((1-b)*((1-a)*get(u,v)+a*get(u+1,v))+b*((1-a)*get(u,v+1)+a*get(u+1,v+1)))*.87*(4/m)**.59
+  }
+ }
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+   let idx=i+n*j,x=i/n*tau,y=j/n*tau,t=noise[idx];
+   data[idx*4]=Math.floor(255*clamp(.5+t));
+   data[idx*4+1]=128;
+   const band=sin(y*11+sin(x*2+y*3)*1.3+2*t)+sin(22*y+3*t)+sin(61*y+4.3*t)*.54;
+   data[idx*4+2]=Math.floor(255*clamp(.48+.15*band+t*.36));
+   data[idx*4+3]=Math.floor(random()*255);
+ }
+ // Broad gouache streaks, with broken ends and a second pass of fine dry scumbling.
+ for(let i=0;i<16500;i++){
+   let x=Math.floor(random()*n), y=Math.floor(random()*n), w=3+random()**3*77,h=1+Math.floor(random()**4*12),v=(random()-.5)*157,angle=(random()-.42)*.5;
+   for(let j=0;j<w;j++)for(let k=0;k<h;k++){
+     const off=4*(((x+j)&511)+(((y+k+Math.floor(j*angle+sin(j*.22)))&511)<<9))+1;
+     data[off]=Math.min(255,Math.max(0,data[off]+v*sin(j/w*pi)*(.3+.59*random())));
+   }
+ }
+ return canvasTexture(data,n);
+}
+const brush=paint(),glow=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
+function surfaceMaterial(map=brush,extent=100){
+ const m=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+ m.onBeforeCompile=s=>{
+  s.uniforms.seaTime=wind;s.uniforms.marks={value:brush};s.uniforms.shadeMap={value:map};s.uniforms.shadeSize={value:extent};
+  s.vertexShader='attribute float flutter; attribute float surface; uniform float seaTime; varying vec3 vPaint; flat varying float vLayer; varying vec3 vFace;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+  #include <begin_vertex>
+  vPaint=position;vLayer=surface;vFace=abs(normal);
+  transformed.x+=flutter*(sin(seaTime*2.7+position.z+position.x*.55)+sin(seaTime*1.6+position.z*.5)*.8);
+  transformed.y+=flutter*sin(seaTime*2.+position.x*.75)*.58;`);
+  s.fragmentShader=`uniform sampler2D marks;uniform sampler2D shadeMap;uniform float shadeSize;
+  varying vec3 vPaint; varying vec3 vFace;flat varying float vLayer;
+  float plhash(vec2 q){
+    vec3 p=fract(q.xyx*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);
+  }
+  `+s.fragmentShader.replace('#include <color_fragment>',`
+  #include <color_fragment>
+  vec2 wall=vec2(vFace.x>vFace.z?vPaint.z:vPaint.x,vPaint.y);
+  vec2 paper=vFace.y>.68?vPaint.xz:wall;
+  vec4 dry=texture2D(marks,paper*.32);
+  vec4 wash=texture2D(marks,paper*.105+dry.rg*.009);
+  vec4 grain=texture2D(marks,paper*.89);
+  float tooth=dry.g-.5, n=wash.r-.5,w=dry.r-.5;
+  float dust=grain.g-.5;
+  vec3 pigment=diffuseColor.rgb;
+  pigment*=1.+.27*tooth+.18*dust+.09*n;
+  if(vLayer==6.){
+    vec4 stain=texture2D(shadeMap,vPaint.xz/shadeSize+.5);
+    float field=smoothstep(.86,1.45,vPaint.y)*clamp(stain.g*.89+smoothstep(-.04,.16,pigment.g-pigment.r),0.,1.);
+    float salt=smoothstep(.84,.90,dry.a)+smoothstep(.77,.94,grain.a);
+    float furrows=abs(sin(vPaint.z*9.5+vPaint.x*1.43+wash.r*10.+dry.r*2.6));
+    float bands=(smoothstep(.77,.99,furrows)-.26)*smoothstep(.90,.20,vPaint.y);
+    float edge=clamp(field*(.91+n*.3)+tooth*.22+w*.22,0.,1.);
+    pigment=mix(pigment,pigment*vec3(.39,.92,.44),smoothstep(.19,.62,edge)*stain.g*.92);
+    pigment*=1.+.29*w+.19*n+.16*tooth+.12*dust+.12*salt+.105*bands;
+    pigment=mix(pigment,pigment*vec3(.56,.46,.39),smoothstep(.80,.89,grain.g)*.42);
+    pigment*=mix(vec3(1.),vec3(.27,.29,.45),stain.r);
+    pigment*=mix(vec3(.79,.70,.69),vec3(1.),smoothstep(.02,.53,vPaint.y+dry.r*.14));
+    pigment+=vec3(.22,.15,.06)*smoothstep(.78,.94,dry.g)*smoothstep(.12,.24,pigment.r);
+  }else if(vLayer==1.||vLayer==10.){
+    float wood=texture2D(marks,paper*vec2(.31,.85)+vec2(0.,w*.029)).b;
+    pigment*=1.+(wood-.5)*.56+w*.24+n*.28;
+    pigment=mix(pigment,pigment*vec3(.41,.34,.39),smoothstep(.76,.91,wood)*.64);
+    pigment+=vec3(.084,.047,.021)*smoothstep(.78,.96,dry.g);
+    if(vLayer==10.){
+      float fibers=texture2D(marks,paper.yx*vec2(.36,1.4)).b;
+      pigment*=.81+fibers*.37;
+      pigment*=mix(vec3(.55,.41,.42),vec3(1.),smoothstep(.15,.55,grain.g));
+    }
+  }else if(vLayer==2.){
+    pigment*=1.+.26*w+.16*n;
+    pigment+=vec3(.061,.076,.02)*smoothstep(.73,.89,dry.g);
+  }else if(vLayer==3.||vLayer==5.||vLayer==4.){
+    float line=abs(w+.06*n+.04*tooth);
+    float crack=(1.-smoothstep(.001,.017,line))*smoothstep(.04,.18,n);
+    float chips=smoothstep(.64,.75,grain.g)*smoothstep(.27,.65,dry.r);
+    float grit=.38*w+.34*n+.12*dust-.27*chips-.34*crack;
+    pigment*=1.+grit;
+    pigment+=vec3(.1,.085,.065)*smoothstep(.62,.85,tooth+.5)*smoothstep(.44,.77,dry.r);
+    if(vLayer==3.){
+      float seam=fract(vPaint.y*.81+n*.56+w*.13);
+      pigment*=mix(.72,1.08,smoothstep(.0,.32,seam));
+      pigment=mix(pigment,vec3(.084,.174,.064),smoothstep(.19,.44,n)*smoothstep(.15,.76,vFace.y)*.71);
+    }
+    if(vLayer==4.||vLayer==5.){
+      vec2 b=paper*vec2(.97,2.1)+vec2(w,n)*.14;
+      b.x+=mod(floor(b.y),2.)*.48;
+      vec2 edges=abs(fract(b)-.5);
+      float mortar=smoothstep(.445,.496,max(edges.x,edges.y));
+      float exposed=vLayer==4.?smoothstep(.23,.41,n+w*.47):.72;
+      float fleck=plhash(floor(b));
+      vec3 blocks=pigment*(.78+.31*fleck)*(1.-mortar*.47);
+      if(vLayer==4.)blocks*=vec3(.81,.496,.47);
+      pigment=mix(pigment,blocks,exposed*(1.-smoothstep(.08,.31,length(fwidth(b)))));
+    }
+  }else if(vLayer==7.){
+    pigment*=.95+.34*w+.22*n;
+    pigment*=mix(1.,.57,smoothstep(.79,.91,dry.g));
+  }else if(vLayer==9.){
+    vec2 grid=paper*2.86;
+    float seam=fract(grid.x+.38*floor(grid.y)+w*.07);
+    float ridges=sin(seam*3.14159)*.38-.24;
+    pigment*=1.+(ridges+n*.32)*(1.-smoothstep(.08,.64,length(fwidth(grid))));
+  }
+  diffuseColor.rgb=max(vec3(.001),pigment);`);
+ };
+ return m
+}
+const mat=surfaceMaterial();

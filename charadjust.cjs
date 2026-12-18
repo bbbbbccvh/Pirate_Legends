@@ -1,0 +1,38 @@
+const fs=require('fs'); let s=fs.readFileSync('characters.js','utf8').replace(/\r/g,'')
+const replace=(a,b)=>{if(!s.includes(a))throw Error(a);s=s.replace(a,b)}
+replace('legs.push({thigh,shin,s})','const foot=joint(shin,0,-.353,0)\n    legs.push({thigh,shin,foot,s})')
+replace('[-.49,.092,.146,-.053],[-.444,.09,.148,-.057],[-.397,.088,.131,-.057]','[-.406,0,0],[-.378,.076,.085]')
+replace('loft(shin,black','loft(foot,black'); replace('loft(shin,leather,[[-.458','loft(foot,leather,[[-.458')
+replace('[-.334,.08,.096,-.01]])','[-.334,.08,.096,-.01],[-.31,0,0,0]])\n    for(let i=1;i<foot.data.p.length;i+=3)foot.data.p[i]+=.353')
+replace('end-.049,.29','end-.049,.396');replace('end,.305','end,.385');replace('-.259,.149','-.259,.294');replace('-.237,.16','-.237,.28')
+replace('-.109,.057','-.109,.159');replace('-.079,.066','-.079,.138')
+replace('const patch=id','const eyes=joint(head,0,.175,0)\n  const patch=id')
+for(let a of ['dark,s*.078','paper,s*.077','id===1?0x27696a','black,s*.068','pearl,s*.072'])replace('gem(head,'+a,'gem(eyes,'+a)
+replace('s*.072,.173,-.179','s*.078,.173,-.179')
+replace('s*.068,.171,-.188','s*.076,.171,-.188')
+replace('s*.072-.009','s*.079-.009')
+replace('  finish(hero)','  for(let i=1;i<eyes.data.p.length;i+=3)eyes.data.p[i]-=.175\n  finish(hero)')
+replace('const twist=.121*walk*stride',`const twist=.121*walk*stride
+    const blink=smooth(1-abs(((t+id*.657)%4.71)-3.72)*13)
+    eyes.scale.y=1-.89*max(smooth((lay-.8)*5),blink,smooth(hit))`)
+replace('root.position.y=mix(hip+idle*.005+walk*(.026+.022*run)*(-cos(gait*2))-.291*tuck-.067*hit-.055*steer,.298,lay)-rise*.117',
+`const bob=walk*mix(-.009-.076*stride*stride,-.089+.121*stride*stride,run)
+    root.position.y=mix(hip+idle*.005+bob-.291*tuck-.067*hit-.037*steer,.257,lay)-rise*.117`)
+replace('for(const {s,thigh,shin} of legs)','for(const {s,thigh,shin,foot} of legs)')
+replace(`      let strideAngle=walk*(swing*(.649+.27*run)+lift*(.22+.33*run)+.065+.18*run)
+      let knee=-.092-walk*(lift*(.665+.68*run)+.14*(swing*swing))`,`      // Inverse kinematics for the planted boot, a longer flight arc at a sprint.
+      const passing=sin((gait+.25)*2)
+      const offGround=walk*(lift*(.131+.196*run)+run*max(0,.66+s*plant)*.127)
+      const reach=walk*((.337+.141*run)*swing-lift*(.087+.089*run)+.031*passing)
+      const drop=hip-.15+bob-offGround
+      const extension=min(.739,Math.hypot(reach,drop))
+      const hinge=Math.acos((extension**2-.387**2-.353**2)/(2*.387*.353))
+      let strideAngle=Math.atan2(reach,drop)+Math.atan2(.353*sin(hinge),.387+.353*cos(hinge))
+      let knee=-hinge
+      const ankle=-(strideAngle+knee)-lift*walk*(.31+.46*run)
+      foot.rotation.x=mix(ankle,0,max(tuck,lay,jump,wet,onRope,steer))
+      foot.rotation.z=-s*.062`)
+replace('sword.rotation.set(mix(-.885,-1.47,cut),-.062,-.158*cut)','sword.rotation.set(mix(-.885+.164*walk,-1.47,cut),-.186-.22*walk,-.158*cut)')
+replace('-.381*walk-.266*run*walk','-.236*walk-.119*run*walk')
+replace('-.515*tuck','-.731*tuck')
+fs.writeFileSync('characters.js',s)

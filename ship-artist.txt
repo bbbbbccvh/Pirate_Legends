@@ -1,0 +1,210 @@
+// Artists' sheets shared across the fleet. The canvas pass runs once. Paint is
+// cut directly into the UVs of the animated textiles and is visible on both sides.
+let illustrations,woodSheet;
+function rng(seed){return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)}
+function paintedCanvas(){
+ if(illustrations)return illustrations;
+ if(typeof document==='undefined')return null;
+ const n=1536,tile=512,canvas=document.createElement('canvas');
+ canvas.width=canvas.height=n;const c=canvas.getContext('2d'),rand=rng(692);
+ const path=(p,fill,outline,width=1)=>{
+  if(typeof p==='string')p=new Path2D(p);
+  if(fill){c.fillStyle=fill;c.fill(p)}
+  if(outline){c.strokeStyle=outline;c.lineWidth=width;c.stroke(p)}
+ };
+ const circle=(r,fill,outline,w,x=0,y=0)=>{const a=new Path2D();a.arc(x,y,r,0,tau);path(a,fill,outline,w)};
+ const at=(x,y,r,k,f)=>{c.save();c.translate(x,y);c.rotate(r);c.scale(k,k);f();c.restore()};
+ const mirror=f=>{for(const s of all){c.save();c.scale(s,1);f();c.restore()}};
+ const pale='#ffedb9',deep='#142b3a',gold='#ffd276',red='#95212a',sun='#b7531c',dark='#361b24';
+ c.lineJoin='round';c.lineCap='round';
+ for(let j=0;j<9;j++){
+  const ivory=j===0||j===3,enemy=j===2||j===5||j===8,flag=j===7||j===8,torn=j===6;
+  const ink=ivory?deep:pale,edge=ivory?sun:gold;
+  c.save();
+  c.translate(tile*(j%3)+10,tile*Math.floor(j/3)+10);
+  c.scale(492/800,492/480);c.beginPath();c.rect(-4,-4,808,488);c.clip();
+  // Hand-dyed edge bands, brass rivets, mended seams and diagonal tension.
+  if(!torn){
+   const rim=ivory?red:gold;
+   for(const y of [16,464]){
+    at(0,y,0,1,()=>{
+     path('M0 0H800',null,ivory?deep:dark,18);
+     path('M0 0H800',null,rim,11);
+     path('M0 0H800',null,ivory?'#ffbd5b':red,3);
+     c.setLineDash([6,8]);path('M0 12H800M0 -12H800',null,rim,2);c.setLineDash([])
+    });
+   }
+   for(const x of [9,791])path('M'+x+' 0V480',null,rim,flag?9:5);
+   for(const x of [0,800])for(const y of [0,480]){
+    c.save();c.translate(x,y);c.scale(x?-1:1,y?-1:1);
+    path('M0 0H179Q76 9 50 39Q19 81 0 157Z',ivory?red:deep,rim,3);
+    path('M12 9L62 13L36 24L19 49Z',gold);
+    path('M19 11L31 16L20 27Z',deep);
+    path('M0 171L17 87Q42 47 93 37L74 57L57 50L46 58L68 62L90 46L128 44L148 36L159 44L218 42',null,rim,3);
+    circle(5,deep,gold,2,14,14);c.restore();
+   }
+   for(let i=0;i<15;i++)for(const y of [8,472])circle(3.2,dark,edge,2.4,25+i*53.56,y)
+  }
+  if(j===0||j===1||j===7){
+   // A winged compass: twin frigatebirds around a rising sun over a gold anchor.
+   at(flag?333:400,242,-.025,flag?1.06:1,()=>{
+    circle(115,null,edge,7);circle(124,null,ink,2.5);
+    for(let i=0;i<48;i++)at(0,0,tau*i/48,1,()=>{
+     path('M0 -114V-102',null,ink,i%3?2:4);
+     if(i%6===0)path('M-12 -124L0 -156L12 -124L0 -130Z',edge,ink,2)
+    });
+    circle(89,null,ink,4);
+    mirror(()=>{
+     path('M0 -9L70 -66Q137 -99 213 -90L353 -134L305 -83L199 -44L118 -42L46 -12L15 26Z',ink);
+     path('M73 -45Q112 -74 160 -74L240 -88L188 -63L128 -62Z',edge);
+     path('M16 19L127 -24L208 -30L308 -67L273 -31L187 2L97 5L48 34Z',ink);
+     path('M42 42L103 18L180 14L252 -9L209 27L97 45L63 57Z',ink);
+     path('M87 61L168 50L124 74Z',edge);
+     path('M0 6L20 19L10 143Q58 135 84 99L69 96L104 77L101 119L92 111Q62 155 18 161L0 183Z',ink);
+     path('M0 -147L19 -93L62 -80L19 -66L0 -27Z',edge,ink,3);
+     path('M0 -42L20 -6L49 4L20 13L0 57Z',edge,ink,4)
+    });
+    circle(11,ink,edge,3);circle(4,pale);
+    path('M-42 75L0 63L42 75L0 85Z',ink)
+   })
+  }else if(j===2||j===8){
+   // Red-scarf skull and crossed sabres.
+   at(flag?334:400,247,-.04,flag?1.04:.94,()=>{
+    mirror(()=>{
+     path('M-149 100Q-14 40 122 -85Q204 -166 314 -163Q260 -71 132 -19L-134 117Z',pale,dark,6);
+     path('M-70 66Q84 -6 241 -130Q124 -16 -70 66',gold);
+     path('M-95 62Q-115 79 -107 118Q-121 143 -153 150Q-184 144 -189 127Q-167 96 -152 113Q-161 129 -155 134Q-123 132 -123 106L-136 71Z',gold,dark,5);
+     path('M-128 100L-211 151L-197 169L-114 117Z',red,dark,5);circle(14,gold,dark,4,-205,164);
+    });
+    path('M-78 -114Q-158 -141 -194 -87L-164 -86Q-136 -66 -107 -87L-184 -36Q-131 -32 -90 -64Z',red,dark,6);
+    path('M-113 -76Q-112 -161 6 -159Q128 -154 110 -53L94 -4L111 14Q105 52 63 58L57 115L40 120L30 92L25 124L7 127L0 98L-7 127L-26 124L-29 92L-37 120L-55 114L-60 61Q-107 53 -109 18L-95 -5Z',pale,dark,7);
+    path('M-117 -49Q-28 -85 112 -54L116 -108Q39 -194 -86 -145L-118 -99Z',red,dark,6);
+    path('M-106 -79Q8 -123 112 -88',null,'#ed5f3a',10);
+    mirror(()=>{
+     path('M12 -15Q42 -42 84 -41Q88 4 58 16Q12 28 12 -15Z',deep);
+     path('M72 -24Q55 -15 32 -11Q40 13 61 -4Z','#b8241c');
+     path('M54 46L87 29L80 43L63 52Z','#b77a46');
+     path('M19 41L0 16L0 37Z',dark)
+    });
+    path('M17 -153L22 -129L50 -120L22 -114L17 -94L12 -114L-14 -120L12 -129Z',gold)
+   });
+  }else if(j===3||j===4||j===5){
+   at(400,220,0,1,()=>{
+    mirror(()=>{
+     path('M0 0L111 -52L282 -96L214 -53L64 6L15 76Z',ink);
+     path('M47 29L113 2L223 -37L165 7L62 49Z',edge);
+     path('M0 -147L29 -43L123 -5L22 18L0 149Z',edge,ink,6)
+    });
+    circle(33,ink,edge,4);circle(15,edge)
+   })
+  }else{
+   // A defaced sun sigil and mismatched patches on the shipwreck.
+   at(392,160,-.18,1,()=>{
+    c.globalAlpha=.46;
+    circle(93,null,red,16);
+    for(let i=0;i<12;i++)at(0,0,tau*i/12,1,()=>path('M-10 -102L0 -128L10 -102Z',red));
+    path('M0 -111L29 -30L98 -2L29 20L0 120L-29 20L-98 -2L-29 -30Z',red)
+   });
+   for(let i=0;i<77;i++){
+    const x=rand()*800,y=rand()*480;c.globalAlpha=rand()*.36;
+    circle(rand()*28+1,'#79441d',null,0,x,y)
+   }
+   c.globalAlpha=1;
+  }
+  for(let i=1;i<14;i++){
+   const x=i*800/14;
+   at(x,0,0,1,()=>{
+    path('M0 0V480',null,'#51242434',4);path('M4 0V480',null,'#fffdda4f',2);
+    c.setLineDash([4,7]);path('M-4 0V480',null,'#54342a71',1.8);c.setLineDash([])
+   });
+  }
+  for(let i=0;i<100;i++){
+   const x=rand()*800,y=i%2?480:0;
+   at(x,y,0,1,()=>{
+    c.scale(1,y===480?-1:1);c.globalAlpha=.19*rand();
+    const d=(400-x)*rand()*.47,h=rand()*202;
+    path('M0 0L'+d+' '+h+'L18 0Z',i%3?dark:'#fffbdf')
+   })
+  }
+  // Cotton weave and flecks of worn pigment.
+  for(let i=0;i<1900;i++){
+   const x=rand()*812,y=rand()*498;
+   c.fillStyle=i%3?'#46292629':'#ffffe838';
+   c.fillRect(x,y,rand()*13+.4,.6+rand()*1.7)
+  }
+  c.restore()
+ }
+ illustrations=new T.CanvasTexture(canvas);illustrations.flipY=false;
+ illustrations.colorSpace=T.SRGBColorSpace;illustrations.anisotropy=4;
+ return illustrations
+}
+function woodTexture(){
+ if(woodSheet)return woodSheet;
+ const n=384,data=new Uint8Array(n*n*4),rand=rng(158099);
+ const knots=Array.from({length:5},()=>[rand(),rand(),.5+rand()]);
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const i=4*(y*n+x),u=x/n,t=y/n;
+  let warp=t+.007*sin(tau*(u*2+t*3))+.004*sin(tau*(u-t*7)),knot=0;
+  for(const [a,b,r] of knots){
+   const dx=abs(u-a),dy=abs(t-b),d=min(dx,1-dx)**2*51+min(dy,1-dy)**2*240;
+   if(d<3){const q=max(0,1-d/3);warp+=q*q*.05*r;knot+=q**4*(sin(d*36)*.42-.27)}
+  }
+  const rings=sin(tau*warp*31+1.6*sin(tau*(warp*9+u))),dark=1-abs(sin(tau*(warp*43+sin(tau*u)*.27)));
+  const line=.12*rings+.15*sin(tau*(warp*17+u))-.41*dark**5+.05*sin(tau*warp*131)+.063*(rand()-.5);
+  data[i]=max(0,min(255,131+175*(line+knot)));
+  data[i+1]=max(0,min(255,110+72*sin(tau*(u*3+t))+38*cos(tau*(u*13+t*7))+37*rand()));
+  data[i+2]=rand()*190+65; data[i+3]=255;
+ }
+ for(let i=0;i<2900;i++){
+  const x=rand()*n|0,y=rand()*n|0,len=rand()**3*68+3,v=rand()<.52?-37:37;
+  for(let j=0;j<len;j++){
+   const k=4*(((x+j)%n)+(y*n));data[k]=min(255,max(0,data[k]+v*sin(j/len*PI)))
+  }
+ }
+ const tex=woodSheet=new T.DataTexture(data,n,n);
+ tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.magFilter=T.LinearFilter;
+ tex.generateMipmaps=true;tex.minFilter=T.LinearMipMapLinearFilter;tex.needsUpdate=true;tex.anisotropy=4;return tex
+}
+const surfaces=new Map();
+function brush(kind){
+ if(surfaces.has(kind))return surfaces.get(kind);
+ const m=mat.clone();
+ m.customProgramCacheKey=()=>'forgotten-seas-'+kind;
+ m.onBeforeCompile=s=>{
+  s.uniforms.planks={value:woodTexture()};
+  s.vertexShader='varying vec3 vTimber, vFace;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   vTimber = position; vFace = normal;
+  `);
+  s.fragmentShader='varying vec3 vTimber, vFace; uniform sampler2D planks;\n'+s.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec3 p=vTimber, f=abs(vFace);
+   vec2 cut = f.y>.62? p.zx : (f.x>f.z?p.zy:p.xy);
+   vec3 stroke=texture2D(planks,cut*vec2(.31,.56)).rgb;
+   float stain=texture2D(planks,p.xz*.17+p.y*vec2(.18,.37)).g;
+   ${kind==='hide'?`
+    vec2 h=(cut+vec2(p.y*.35,p.z*.28))*2.2;
+    h.x+=.5*mod(floor(h.y),2.);
+    float d=length(fract(h)-.5);
+    float rim=(1.-smoothstep(.35,.47,d))*smoothstep(.25,.36,d);
+    diffuseColor.rgb*=.79+stroke.r*.31+stain*.25+.16*rim;
+    diffuseColor.rgb+=vec3(.011,.028,.036)*rim;
+   `:`
+    float contrast=clamp(1.05+1.39*(stroke.r-.51)+.38*(stain-.52),.26,1.66);
+    diffuseColor.rgb*=contrast;
+    float gloss=smoothstep(.72,.93,diffuseColor.r)*smoothstep(.17,.48,diffuseColor.g);
+    diffuseColor.rgb+=vec3(.2,.15,.057)*gloss;
+    float salt=smoothstep(.09,.85,stroke.g)*smoothstep(.25,-.2,p.y);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.043,.107,.076),.31*salt);
+    ${kind==='ruin'?`
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.065,.096,.039),smoothstep(.31,.85,stain)*(.76-.06*p.y));
+     diffuseColor.rgb*=.75+.27*stroke.g;
+    `:`
+     float recess=smoothstep(1.47,1.69,p.y)*(1.-smoothstep(1.71,2.29,p.y));
+     diffuseColor.rgb*=1.-recess*(.31*smoothstep(1.36,2.05,abs(p.x))+.23*(1.-smoothstep(.12,.7,abs(p.x))));
+    `}
+   `}
+  `);
+ };
+ surfaces.set(kind,m);return m
+}

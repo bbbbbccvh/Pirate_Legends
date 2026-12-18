@@ -1,0 +1,10 @@
+const fs=require('fs'),pw=require('playwright-core')
+;(async()=>{
+let browser=await pw.chromium.launch({channel:'chrome',headless:true})
+let page=await browser.newPage({viewport:{width:256,height:256}})
+let html=fs.readFileSync('shell.html','utf8'),sym=html.slice(html.indexOf('<symbol id="skull"'),html.indexOf('<symbol id="comp"'))
+await page.setContent('<style>body{margin:0}</style><svg width="256" height="256" viewBox="0 0 256 256" style="color:#ffebbe">'+sym+'<circle cx="128" cy="128" r="122" fill="#062734" stroke="#632d16" stroke-width="8"/><circle cx="128" cy="128" r="115" fill="#102a36" stroke="#ffc65f" stroke-width="11"/><circle cx="128" cy="128" r="102" fill="none" stroke="#ffe0a2" stroke-width="3"/><use href="#skull" x="30" y="34" width="196" height="196"/></svg>')
+let data=await page.screenshot({omitBackground:true})
+let header=Buffer.from([0,0,1,0,1,0,0,0,0,0,1,0,32,0,0,0,0,0,22,0,0,0]);header.writeUInt32LE(data.length,14)
+fs.writeFileSync('pirat.ico',Buffer.concat([header,data]))
+await browser.close()})()
