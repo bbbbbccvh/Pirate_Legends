@@ -2,9 +2,11 @@
   "name": "work",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "index.html",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "node build.cjs",
+    "test": "node build.cjs --dev && node physics.cjs && node campaign.cjs && node lootQA.cjs && node voyage.cjs && node features.cjs",
+    "test:release": "node build.cjs && node release.cjs"
   },
   "keywords": [],
   "author": "",

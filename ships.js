@@ -12,13 +12,13 @@ const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
 const lampMat=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
 const all=[-1,1];
 class Batch{
- constructor(){ this.p=[];this.c=[];this.uv=[]; this.w=[0,0] }
+ constructor(){ this.p=[];this.c=[];this.uv=[];this.paint=[]; this.w=[0,0] }
  tri(a,b,c,k){
   const co=color(k);
   for(const d of [a,b,c]) {
    this.p.push(d.x,d.y,d.z); this.c.push(co.r,co.g,co.b);
    const uv=d.wind||this.w;
-   this.uv.push(uv[0],uv[1]);
+   this.uv.push(uv[0],uv[1]);if(d.paint)this.paint.push(...d.paint);else this.paint.push(-1,-1);
   }
  }
  q(a,b,c,d,k){this.tri(a,b,c,k);this.tri(c,d,a,k)}
@@ -81,92 +81,83 @@ class Batch{
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(this.p,3));
   g.setAttribute('color',new T.Float32BufferAttribute(this.c,3));
-  if(wind)g.setAttribute('uv',new T.Float32BufferAttribute(this.uv,2));
+  if(wind){g.setAttribute('uv',new T.Float32BufferAttribute(this.uv,2));g.setAttribute('seaPaint',new T.Float32BufferAttribute(this.paint,2))}
   g.computeVertexNormals();
   const o=new T.Mesh(g,material);o.castShadow=material!==lampMat;o.receiveShadow=o.castShadow;
   return o;
  }
 }
-function animateWind(mesh,group){
+function painted(p,tile,u,v){
+ if(tile>=0)p.paint=[(tile%3+(10+492*u)/512)/3,((tile/3|0)+(10+492*v)/512)/3];
+ return p
+}
+function animateWind(mesh,group,wheel){
  const m=mat.clone(), clock={value:0},speed={value:0};
- m.onBeforeCompile=shader=>{
-  shader.uniforms.seaTime=clock;shader.uniforms.seaSpeed=speed;
-  shader.vertexShader='uniform float seaTime, seaSpeed;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+ const vertex=`
    #include <begin_vertex>
-   float gust = sin(seaTime*3.1+position.y*1.35+position.x*1.2);
+   float gust = sin(seaTime*2.7+position.y*1.35+position.x*1.2);
    if(uv.y>0.5){
-    transformed.x += uv.x*(.52*sin(seaTime*5.-position.z*3.4)+.26*sin(position.z*5.-seaTime*8.+position.y*2.));
+    transformed.x += uv.x*(.43*sin(seaTime*4.6-position.z*3.4)+.18*sin(position.z*5.-seaTime*6.9+position.y*1.8));
     transformed.y += uv.x*.12*gust;
    } else {
-    transformed.z += uv.x*(.12*gust-.41*seaSpeed);
+    transformed.z += uv.x*(.118*gust-.41*seaSpeed);
     transformed.x += .048*uv.x*sin(seaTime*2.+position.y);
+   }
+ `;
+ function bend(shader){
+  shader.uniforms.seaTime=clock;shader.uniforms.seaSpeed=speed;
+  shader.vertexShader='uniform float seaTime, seaSpeed;\n'+shader.vertexShader.replace('#include <begin_vertex>',vertex)
+ }
+ m.onBeforeCompile=shader=>{
+  bend(shader);
+  shader.uniforms.stitch={value:paintedCanvas()};
+  shader.vertexShader='attribute vec2 seaPaint; varying vec2 vPaint; varying vec3 vFiber;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   vPaint=seaPaint;
+   vFiber=position;
+  `);
+  shader.fragmentShader='varying vec2 vPaint; varying vec3 vFiber; uniform sampler2D stitch;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   if(vPaint.x>=0.){
+    vec4 ink=texture2D(stitch,vPaint);
+    diffuseColor.rgb=mix(diffuseColor.rgb,ink.rgb,ink.a);
+    float warp=vFiber.x*11.37+sin(vFiber.y*1.52+vFiber.z*.42)+vFiber.z*9.;
+    diffuseColor.rgb*=1.+.037*sin(warp)+.021*cos(warp*2.74);
    }
   `);
  };
+ m.customProgramCacheKey=()=>'frigate-canvas-3';
  mesh.material=m;
- group.userData.animate=(t,k=0)=>{clock.value=t;speed.value=k}
+ // Use the same wave displacement in the sun shadow.
+ mesh.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide});
+ mesh.customDepthMaterial.onBeforeCompile=bend;
+ let last=0;
+ group.userData.animate=(t,k=0,rudder=0)=>{
+  clock.value=t;speed.value=k;
+  if(wheel){
+   group.children[4].visible=!mesh.visible;
+   const f=1-Math.exp(-max(0,min(.1,t-last))*12);
+   wheel.rotation.z+=(-.57*rudder+.017*k*sin(t*1.37)-wheel.rotation.z)*f;last=t
+  }
+ }
 }
 const sailColors=[0xffe4a6,0x08747d,0xcd343d,0x28375c];
-function emblem(b,point,enemy,ink,u=.52,y=.51,sc=.45){
- let depth=.066; const p=(i,j)=>point(u+i*sc*(enemy?.68:1),y+j*sc,depth);
- const patch=(c,...a)=>{
-  const mid=(d,e)=>[(d[0]+e[0])/2,(d[1]+e[1])/2];
-  const seg=(d,e,f,n)=>{
-   if(n===0){b.tri(p(...d),p(...e),p(...f),c);return}
-   const x=mid(d,e),z=mid(e,f),y=mid(f,d);
-   seg(d,x,y,n-1);seg(x,e,z,n-1);seg(y,z,f,n-1);seg(x,z,y,n-1)
-  };
-  for(let i=2;i<a.length;i++)seg(a[0],a[i-1],a[i],enemy&&c!==tar?2:1)
- };
- const dot=(x,y,r,k,n=10)=>{
-  for(let i=0;i<n;i++){
-   const coord=j=>p(x+r*cos(tau*j/n),y+r*sin(tau*j/n));
-   b.tri(p(x,y),coord(i),coord(i+1),k)
-  }
- }
- if(enemy){
-  for(const s of all) {
-   patch(ink,[-.39*s,-.28],[-.34*s,-.33],[.4*s,.3],[.35*s,.35]);
-   dot(.37*s,.33,.06,ink);dot(.37*s,-.31,.06,ink)
-  }
-  depth=.085;dot(0,-.07,.3,ink);
-  patch(ink,[-.18,.06],[.18,.06],[.15,.28],[-.15,.28]);
-  depth=.176;for(const s of all)patch(tar,[.025*s,-.083],[.242*s,-.172],[.19*s,.031],[.079*s,.046])
-  patch(tar,[0,.037],[-.059,.14],[.059,.14]);for(const x of [-.055,.055])patch(tar,[x,.168],[x-.017,.288],[x+.017,.288])
- }else{
-  // Flying frigatebird framing a compass rose.
-  for(const s of all){
-   patch(ink,[0,.08],[s*.21,-.26],[s*.49,-.34],[s*.27,-.16]);
-   patch(ink,[0,.08],[s*.44,-.16],[s*.24,.05]);
-   patch(ink,[0,.08],[s*.3,.08],[s*.14,.16]);
-   patch(ink,[0,.03],[s*.11,.14],[0,.49]);
-  }
-  patch(trim,[0,-.5],[.05,-.3],[0,-.11],[-.05,-.3]);
-  patch(trim,[-.15,-.3],[0,-.36],[.15,-.3],[0,-.24]);
- }
-}
 function canvas(b,top,z,w,h,base,enemy,mark,torn=false){
+ const tile=torn?6:(mark?0:3)+(enemy?2:base===sailColors[0]?0:1);
  const point=(u,y,front=0)=>{
   const i=u*2-1,curve=sin(PI*y),billow=(1-.36*i*i)*curve;
   const p=v(w*i*(1-.09*y-.055*curve),top-h*y+.31*(1-i*i)*y,
     z-.12-.69*billow+.085*y+.028*sin(u*PI*12)*curve+front);
-  p.wind=[billow+.14*y,0];return p
+  p.wind=[billow+.14*y,0];return painted(p,tile,u,y)
  };
- const nx=16,ny=7;
+ const nx=torn?16:21,ny=torn?7:10;
  for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){
   const u=i/nx,d=(i+1)/nx;
   if(torn&&((j>=4&&i===4)||(j>4&&i===10)||(j>2&&i===13)||(i<2&&j>3)))continue;
   const tornY=(s,J)=>torn&&J===ny?1-.11*(1+sin(s*42))-.055*cos(s*75):J/ny;
-  const c=shade(base,(.77+.22*sin(.45+j*.54))*(1-.065*(i%2)+.028*sin(i*458)));
+  const c=shade(base,(.77+.23*sin(.37+j*PI/ny))*(1-.047*(i%2)+.024*sin(i*458)));
   b.q(point(u,j/ny),point(d,j/ny),point(d,tornY(i+1,j+1)),point(u,tornY(i,j+1)),c)
-  if(j===0||j===ny-1&&!torn){
-   const y=j===0?.025:.91;
-   b.q(point(u,y,.018),point(d,y,.018),point(d,y+.028,.018),point(u,y+.028,.018),enemy?trim:base===sailColors[0]?0xce6943:trim);
-  }
-  if(j%2===0&&i%3===0)b.tri(point(u,j/ny,.022),point(u+.006,j/ny,.022),point(u,(j+.75)/ny,.022),shade(c,.76))
  }
- if(mark&&!torn)emblem(b,point,enemy,base===sailColors[0]?0x143d51:linen,.5,.5,.73);
- if(enemy&&!torn&&(mark||w===3.25))emblem(b,(u,y,d)=>point(u,y,-d),true,linen,.5,.5,.73)
  if(!torn)for(const x of [0,1]){
   const path=[];for(let i=0;i<=ny;i++)path.push(point(x,i/ny));
   b.tube(path,.026,brass,3,false)
@@ -175,11 +166,9 @@ function canvas(b,top,z,w,h,base,enemy,mark,torn=false){
 function flag(b,y,z,k,enemy){
  const p=(i,j)=>{
   const a=v(.18*sin(6*i),y-j*1.03+.09*sin(i*8),z+.04+2.55*i-.45*(1-abs(j*2-1))*i**6);
-  a.wind=[i,1];return a
+  a.wind=[i,1];return painted(a,enemy?8:7,i,j)
  };
- for(let i=0;i<14;i++)for(let j=0;j<4;j++)b.q(p(i/14,j/4),p((i+1)/14,j/4),p((i+1)/14,(j+1)/4),p(i/14,(j+1)/4),j===3?trim:k);
- const side=(i,j,d)=>{const a=p(i,j);a.x+=d*.18;return a};
- emblem(b,side,enemy,linen,.39,.39,.55)
+ for(let i=0;i<18;i++)for(let j=0;j<5;j++)b.q(p(i/18,j/5),p((i+1)/18,j/5),p((i+1)/18,(j+1)/5),p(i/18,(j+1)/5),shade(k,1+.07*sin(i*.46)-.035*j));
 }
 function mast(a,b,z,top,width,base,enemy,main,extra){
  a.rod(v(0,1.56,z),v(0,top,z),main?.18:.14,timber,9,.077);
@@ -209,9 +198,11 @@ function mast(a,b,z,top,width,base,enemy,main,extra){
   const head=v(0,yard+.08,z),tails=[];
   for(let i=0;i<4;i++){
    const foot=v(s*2.12,1.95,z+.4+i*.49);
-   a.rod(head,foot,.032,tar,4);tails.push(foot)
+   b.rod(head,foot,.032,tar,4);tails.push(foot)
+   const deadeye=mix(foot,head,.021)
+   b.oval(deadeye.x,deadeye.y,deadeye.z,.068,.107,.079,brass,6,3);
   }
-  for(let j=0;j<11;j++)a.rod(mix(tails[0],head,j/13),mix(tails[3],head,j/13),.021,rope,3);
+  for(let j=0;j<11;j++)b.rod(mix(tails[0],head,j/13),mix(tails[3],head,j/13),.021,rope,3);
   b.cord(head,v(s*2,2,z-1.9),.16,.031,rope,.47)
   b.cord(v(0,top-.35,z),v(s*1.55,2.48,5.83),.2,.03,tar,.38)
  }
@@ -289,6 +280,8 @@ function hull(a,b,l,paint,tier,ruin){
    a.rod(v(s*(x+.44),y+.041,z),v(s*(x+.56),y+.055,z),.197,brass,9);
    a.rod(v(s*(x+.55),y+.053,z),v(s*(x+.57),y+.058,z),.151,tar,9)
    a.box(s*(x+.12),y+.365,z,.29,.08,.8,paint);
+   a.rod(v(s*(x+.14),y+.356,z-.39),v(s*(x+.14),y+.356,z+.39),.035,band,4);
+   for(let h of all)a.box(s*(x+.278),y+.365,z+h*.22,.027,.09,.078,band)
   }
   // Raised aft rail and gold scrollwork.
   a.tube([v(s*2.08,1.14,3.8),v(s*2.22,1.63,4.27),v(s*2.05,1.86,5.25),v(s*1.85,2.21,6.12)],.085,band,6);
@@ -355,9 +348,73 @@ function lantern(a,l,x,y,z,r){
   a.rod(p(-.24).addScaledVector(axis,.17*r),p(.23).addScaledVector(axis,.218*r),.022*r,tar,4)
  }
 }
+function deckDetails(a,l,band,tier,enemy){
+ // Graven cardinal rose reads as a landmark while fighting on the deck.
+ const ink=0x603235,gilt=0xffd671,shadow=0x6a2e26,center=1.38;
+ const p=(u,r,y=1.666)=>{
+  const z=center-r*cos(u);
+  return v(r*sin(u),y+max(0,z-1.8)*.08/1.5,z)
+ };
+ for(let i=0;i<32;i++){
+  const u=tau*i/32,t=tau*(i+1)/32;
+  a.q(p(u,.856),p(t,.856),p(t,.89),p(u,.89),ink)
+  a.q(p(u,.75),p(t,.75),p(t,.85),p(u,.85),i%2?band:ink);
+  if(i%4===0){
+   const far=i%8?.553:.75;
+   a.tri(p(0,0),p(u-.39,.236),p(u,far),ink);
+   a.tri(p(0,0),p(u+.39,.236),p(u,far),i%8?shadow:gilt)
+  }
+ }
+ a.rod(p(0,0),p(0,0,1.688),.125,band,8)
+ // Stacked coils of tarred rope. Positioned beneath the handrail.
+ for(const s of all){
+  const coiled=[];
+  for(let i=0;i<=54;i++){
+   const k=i/54,ang=4.5*tau*k;
+   coiled.push(v(s*(1.68+(.083+.177*k)*cos(ang)),1.746-.031*k+.017*sin(ang)+.013*cos(ang*3),2.48+(.132+.243*k)*sin(ang)));
+  }
+  coiled.push(v(s*1.52,1.69,2.1),v(s*1.88,1.69,1.8),v(s*2.013,1.86,1.8));
+  a.tube(coiled,.031,0xcca067,4,false)
+  for(const z of [-1.76,-1.006]){
+   a.rod(v(s*1.12,1.775,z),v(s*.965,1.775,z),.14,ink,6);
+   a.rod(v(s*.963,1.775,z),v(s*.924,1.775,z),.061,trim,6)
+  }
+  for(const x of [1.315,1.646,1.965]){
+   let h=2.12+.088*(x-1.25);
+   a.rod(v(s*x,h,-1.38),v(s*(x+.054),h+.005,-1.38),.2-(x-1.25)*.052,brass,9)
+  }
+  // Brass eyelets and a twisted handhold to the quarterdeck.
+  for(let j=0;j<4;j++){
+   a.box(s*1.02,1.85+j*.093,3.3+j*.248,.74,.015,.029,gilt);
+   a.box(s*1.02,1.79+j*.093,3.174+j*.248,.74,.086,.029,ink)
+  }
+  // Curled relief along the carved transom.
+  const contour=[v(s*.21,.92,6.239),v(s*.61,.758,6.266),v(s*1.34,.86,6.255),v(s*1.551,1.015,6.244),v(s*1.444,1.146,6.244),v(s*1.31,1.092,6.244),v(s*1.38,1.012,6.248)];
+  a.tube(contour,[.029,.064,.043,.052,.041,.045,.009],trim,6);
+  for(const x of [.48,.93,1.22])a.oval(x*s,.925,6.253,.045,.057,.032,gilt,6,3)
+  a.rod(v(1.47*s,2.2,6.23),v(1.81*s,2.614,6.249),.083,band,6,.041);
+  a.rod(v(s*1.79,1.01,6.171),v(s*1.55,1.24,6.235),.06,band,5);
+  for(const t of [0,1,2])a.rod(v(1.687*s,1.284+t*.277,6.211),v(1.719*s,1.332+t*.277,6.211),.147,brass,8)
+  for(let j=0;j<3;j++){
+   let x=s*(.298+.596*j);
+   a.rod(v(x,1.245,6.216),v(x,2.15,6.215),.046,ink,5);
+   a.box(x,1.34,6.233,.134,.063,.166,trim);
+   a.box(x,2.08,6.233,.134,.081,.166,trim)
+  }
+ }
+ // Counter stern medallion. Faction colours flank the luminous inlay.
+ a.rod(v(0,.977,6.168),v(0,.977,6.34),.355,band,10);
+ a.rod(v(0,.977,6.34),v(0,.977,6.374),.283,enemy?0x962939:0x15586c,10);
+ for(let i=0;i<8;i++){
+  const u=tau*i/8,r=i%2?.13:.247;
+  a.tri(v(.081*cos(u-.83),.977+.081*sin(u-.83),6.385),v(.081*cos(u+.83),.977+.081*sin(u+.83),6.385),v(r*cos(u),.977+r*sin(u),6.385),gilt)
+ }
+ l.rod(v(0,.977,6.378),v(0,.977,6.393),.066,enemy?0xff7350:0x75eeef,7);
+ for(let i=0;i<=tier;i++)a.box((i-tier*.5)*.242,2.248,6.321,.152,.055,.029,gilt)
+}
 function wheel(a){
  const p=(u,r,z=3.97)=>v(cos(u)*r,3.05+sin(u)*r,z)
- a.rod(v(0,1.92,3.81),v(0,3.16,3.81),.14,oak,6);
+
  for(let j=0;j<12;j++){
   const u=tau*j/12;
   a.rod(p(u,.09),p(u,.575),.038,timber,5);
@@ -366,6 +423,12 @@ function wheel(a){
  }
  a.rod(p(0,0,3.8),p(0,0,4.1),.115,trim,9)
  a.rod(p(0,0,4.1),p(0,0,4.13),.069,tar,8)
+ for(let j=0;j<12;j++){
+  const u=tau*j/12;
+  a.rod(p(u,.43,4.019),p(u+tau/12,.43,4.019),.017,trim,5);
+  a.rod(p(u,.235),p(u,.291),.057,brass,6)
+ }
+ a.rod(p(PI*.5,.515),p(PI*.5,.625),.061,highlight,6,.015)
 }
 function bow(a,b,top,mastZ,base,enemy){
  a.tube([v(0,-.74,-6.32),v(0,.8,-7.07),v(0,2.29,-7.33),v(0,3.04,-7.5)],[.09,.22,.21,.084],rail,6);
@@ -392,6 +455,28 @@ function bow(a,b,top,mastZ,base,enemy){
   }
  }
 }
+function gatheredRig(base,enemy,tier){
+ const a=new Batch();
+ const pack=(y,z,w,c)=>{
+  const path=[],r=[];
+  for(let i=0;i<31;i++){
+   const k=i%6===0;
+   path.push(v((-1+i/15)*w,y-.104+.052*cos(tau*i/6),z-.171));
+   r.push(k?.113:.166+.035*sin(i*1.72));
+  }
+  a.tube(path,r,c,7)
+  for(let j=0;j<=30;j+=6){
+   const b=path[j];
+   a.rod(b.clone().add(v(-.041,0,0)),b.clone().add(v(.041,0,0)),.141,rope,7)
+   a.rod(b,b.clone().add(v(.042,.23,.055)),.044,brass,5)
+  }
+ };
+ if(tier){
+  pack(7.79,.63,4.2,base);pack(10.73,.63,4.2*.73,base);
+  pack(7.53,-3.42,3.25,enemy?0x9b2739:base)
+ }else pack(8.62,-.75,3.77,base);
+ const rolled=a.mesh();rolled.visible=false;return rolled
+}
 const fleet=new Map();
 export function ship({tier=0,sail=0,enemy=false}={}){
  const id=[tier,sail,enemy].join(':');
@@ -399,7 +484,12 @@ export function ship({tier=0,sail=0,enemy=false}={}){
  if(!fleet.has(id)){
   const a=new Batch(),b=new Batch(),l=new Batch(),root=new T.Group();
   const base=enemy?0x272438:sailColors[sail],paint=enemy?0x992238:[0x10556b,0x114456,0x27304f,0x17475d][sail];
-  hull(a,b,l,paint,tier,false);wheel(a);
+  const spokes=new Batch();
+  hull(a,b,l,paint,tier,false);deckDetails(a,l,paint,tier,enemy);wheel(spokes);
+  a.rod(v(0,1.92,3.81),v(0,3.16,3.81),.14,oak,6);
+  const wheelHub=spokes.mesh(brush('hull'));
+  wheelHub.geometry.translate(0,-3.05,-3.97);
+  wheelHub.position.set(0,3.05,3.97);
   const mz=tier===0?-.75:.63,mt=tier===0?10.3:12.18;
   mast(a,b,mz,mt,tier===0?3.77:4.2,base,enemy,true,tier>0);
   if(tier>0)mast(a,b,-3.42,9.21,3.25,enemy?0x9b2739:base,enemy,false,false);
@@ -420,10 +510,10 @@ export function ship({tier=0,sail=0,enemy=false}={}){
    // Boarding stairs to the quarterdeck.
    for(let j=0;j<4;j++)a.box(s*1.02,1.79+j*.093,3.32+j*.248,.74,.114,.28,timber)
   }
-  root.add(a.mesh(),b.mesh(mat,true),l.mesh(lampMat));root.scale.setScalar(scale);fleet.set(id,root)
+  root.add(a.mesh(brush('hull')),b.mesh(mat,true),l.mesh(lampMat),wheelHub,gatheredRig(base,enemy,tier));root.scale.setScalar(scale);fleet.set(id,root)
  }
  const o=fleet.get(id).clone();
- animateWind(o.children[1],o);
+ animateWind(o.children[1],o,o.children[3]);
  o.userData.helm=v(0,2.085,4.58).multiplyScalar(scale);
  o.userData.deckY=1.65*scale;
  return o
@@ -458,7 +548,7 @@ export function wreck(){
  for(const [from,to] of [[post,a],[scraps,b]]){
   const vertices=new T.Float32BufferAttribute(from.p,3);
   vertices.applyMatrix4(transform);
-  to.p.push(...vertices.array);to.c.push(...from.c);to.uv.push(...from.uv);
+  to.p.push(...vertices.array);to.c.push(...from.c);to.uv.push(...from.uv);to.paint.push(...from.paint);
  }
  const top=v(0,5.94,0).applyMatrix4(transform);
  for(const s of all){
@@ -468,7 +558,7 @@ export function wreck(){
  a.rod(v(-1.27,1.81,5.35),v(-2.51,.97,2.14),.13,timber,6)
  a.rod(v(-.61,1.76,3.29),v(-1.77,3.92,5.68),.086,oak,6,.019)
  for(let j=0;j<4;j++)a.box(.72+j*.04,1.98+j*.15,3.82-j*.28,.68,.093,.37,j%2?plank:oak)
- body.add(a.mesh(),b.mesh(mat,true));
+ body.add(a.mesh(brush('ruin')),b.mesh(mat,true));
  body.rotation.set(-.164,.02,-.209);
  body.position.set(0,-.41,0);
  root.add(body);animateWind(body.children[1],root);
@@ -519,7 +609,7 @@ function kraken(){
   a.rod(v(x,y,-3),v(x*.92,y-.49+.064*i,-3.13),.14,linen,7,.005);
   a.rod(v(x,1.03,-2.97),v(x*.92,1.36,-3.19),.132,linen,7,.005)
  }
- head.add(a.mesh(),l.mesh(lampMat));root.add(head);
+ head.add(a.mesh(brush('hide')),l.mesh(lampMat));root.add(head);
  const arms=[];
  for(let i=0;i<8;i++){
   const b=new Batch(),s=i%3===0?-1:1;
@@ -543,7 +633,7 @@ function kraken(){
    if(j<7)b.tube([p,p.clone().add(v(0,.273,r)),p.clone().add(v(0,r*.98,r*1.57))],[r*.24,r*.23,.004],ink,5)
   }
   const u=tau*(i+.5)/8+(i===3?-.29:i===4?.31:0),r=6.11+1.02*sin(i*4.82);
-  const pivot=new T.Group(),o=b.mesh();
+  const pivot=new T.Group(),o=b.mesh(brush('hide'));
   pivot.position.set(sin(u)*r,-.76,cos(u)*r);
   pivot.rotation.y=u; pivot.add(o);root.add(pivot);
   arms.push(o)
@@ -580,7 +670,7 @@ function dragon(){
    n.tube([p(s*.81,.12,-.29),p(s*1.01,.22,.069),p(s*1.17,.23,.43)],[.32,.248,.01],i%2?fins:scales,6);
   }
  }
- neck.add(n.mesh());root.add(neck);
+ neck.add(n.mesh(brush('hide')));root.add(neck);
  a.oval(0,0,.03,2.1,1.67,2.07,scales,16,10);
  a.oval(0,-.54,-1.51,1.33,.81,1.78,scales,13,9);
  a.oval(0,-.72,-2.92,1.21,.67,1.05,fins,14,9);
@@ -617,7 +707,7 @@ function dragon(){
  j.oval(0,-.051,-1.99,1.08,.241,1.74,0x8e254a,14,5);
  j.oval(0,.041,-2.57,.53,.2,.91,0xf95865,11,5);
  for(let i=-1;i<=1;i++)j.tube([v(.37*i,-.41,-3.1),v(.56*i,-.89,-3.27),v(.63*i,-1.22,-2.78)],[.239,.168,.005],0xffaf4f,6);
- jaw.add(j.mesh());jaw.position.set(0,-1.29,0);head.add(a.mesh(),l.mesh(lampMat),jaw);root.add(head);
+ jaw.add(j.mesh(brush('hide')));jaw.position.set(0,-1.29,0);head.add(a.mesh(brush('hide')),l.mesh(lampMat),jaw);root.add(head);
  // The tail resurfaces in a wave behind the neck.
  const coils=[];
  for(let i=0;i<6;i++){
@@ -626,7 +716,7 @@ function dragon(){
   c.tube([v(0,r*.78,0),v(0,r*1.32,.17),v(.14,r*1.49,.73)],[r*.39,r*.27,.01],coral,6)
   for(const side of all)c.tube([v(side*r*.65,.06,0),v(side*r*.98,r*.41,.16),v(side*r*1.39,r*.36,.82)],[.4,.29,.01],fins,6)
   if(i===5)for(const s of all)c.tube([v(),v(s*.63,.59,.22),v(s*1.46,1.4,.59),v(s*2.11,2.41,.84)],[.541,.69,.661,.01],coral,6);
-  const o=c.mesh();coils.push(o);root.add(o)
+  const o=c.mesh(brush('hide'));coils.push(o);root.add(o)
  }
  root.userData.animate=(t,k=0)=>{
   const wave=sin(t*1.57),turn=cos(t*1.26),growl=(.5+.5*sin(t*3.17))**2;
@@ -644,3 +734,216 @@ function dragon(){
  return root
 }
 
+
+// Artists' sheets shared across the fleet. The canvas pass runs once. Paint is
+// cut directly into the UVs of the animated textiles and is visible on both sides.
+let illustrations,woodSheet;
+function rng(seed){return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)}
+function paintedCanvas(){
+ if(illustrations)return illustrations;
+ if(typeof document==='undefined')return null;
+ const n=1536,tile=512,canvas=document.createElement('canvas');
+ canvas.width=canvas.height=n;const c=canvas.getContext('2d'),rand=rng(692);
+ const path=(p,fill,outline,width=1)=>{
+  if(typeof p==='string')p=new Path2D(p);
+  if(fill){c.fillStyle=fill;c.fill(p)}
+  if(outline){c.strokeStyle=outline;c.lineWidth=width;c.stroke(p)}
+ };
+ const circle=(r,fill,outline,w,x=0,y=0)=>{const a=new Path2D();a.arc(x,y,r,0,tau);path(a,fill,outline,w)};
+ const at=(x,y,r,k,f)=>{c.save();c.translate(x,y);c.rotate(r);c.scale(k,k);f();c.restore()};
+ const mirror=f=>{for(const s of all){c.save();c.scale(s,1);f();c.restore()}};
+ const pale='#ffedb9',deep='#142b3a',gold='#ffd276',red='#95212a',sun='#b7531c',dark='#361b24';
+ c.lineJoin='round';c.lineCap='round';
+ for(let j=0;j<9;j++){
+  const ivory=j===0||j===3,enemy=j===2||j===5||j===8,flag=j===7||j===8,torn=j===6;
+  const ink=ivory?deep:pale,edge=ivory?sun:gold;
+  c.save();
+  c.translate(tile*(j%3)+10,tile*Math.floor(j/3)+10);
+  c.scale(492/800,492/480);c.beginPath();c.rect(-4,-4,808,488);c.clip();
+  // Hand-dyed edge bands, brass rivets, mended seams and diagonal tension.
+  if(!torn){
+   const rim=ivory?red:gold;
+   for(const y of [16,464]){
+    at(0,y,0,1,()=>{
+     path('M0 0H800',null,ivory?deep:dark,18);
+     path('M0 0H800',null,rim,11);
+     path('M0 0H800',null,ivory?'#ffbd5b':red,3);
+     c.setLineDash([6,8]);path('M0 12H800M0 -12H800',null,rim,2);c.setLineDash([])
+    });
+   }
+   for(const x of [9,791])path('M'+x+' 0V480',null,rim,flag?9:5);
+   for(const x of [0,800])for(const y of [0,480]){
+    c.save();c.translate(x,y);c.scale(x?-1:1,y?-1:1);
+    path('M0 0H179Q76 9 50 39Q19 81 0 157Z',ivory?red:deep,rim,3);
+    path('M12 9L62 13L36 24L19 49Z',gold);
+    path('M19 11L31 16L20 27Z',deep);
+    path('M0 171L17 87Q42 47 93 37L74 57L57 50L46 58L68 62L90 46L128 44L148 36L159 44L218 42',null,rim,3);
+    circle(5,deep,gold,2,14,14);c.restore();
+   }
+   for(let i=0;i<15;i++)for(const y of [8,472])circle(3.2,dark,edge,2.4,25+i*53.56,y)
+  }
+  if(j===0||j===1||j===7){
+   // A winged compass: twin frigatebirds around a rising sun over a gold anchor.
+   at(flag?333:400,242,-.025,flag?1.06:1,()=>{
+    circle(115,null,edge,7);circle(124,null,ink,2.5);
+    for(let i=0;i<48;i++)at(0,0,tau*i/48,1,()=>{
+     path('M0 -114V-102',null,ink,i%3?2:4);
+     if(i%6===0)path('M-12 -124L0 -156L12 -124L0 -130Z',edge,ink,2)
+    });
+    circle(89,null,ink,4);
+    mirror(()=>{
+     path('M0 -9L70 -66Q137 -99 213 -90L353 -134L305 -83L199 -44L118 -42L46 -12L15 26Z',ink);
+     path('M73 -45Q112 -74 160 -74L240 -88L188 -63L128 -62Z',edge);
+     path('M16 19L127 -24L208 -30L308 -67L273 -31L187 2L97 5L48 34Z',ink);
+     path('M42 42L103 18L180 14L252 -9L209 27L97 45L63 57Z',ink);
+     path('M87 61L168 50L124 74Z',edge);
+     path('M0 6L20 19L10 143Q58 135 84 99L69 96L104 77L101 119L92 111Q62 155 18 161L0 183Z',ink);
+     path('M0 -147L19 -93L62 -80L19 -66L0 -27Z',edge,ink,3);
+     path('M0 -42L20 -6L49 4L20 13L0 57Z',edge,ink,4)
+    });
+    circle(11,ink,edge,3);circle(4,pale);
+    path('M-42 75L0 63L42 75L0 85Z',ink)
+   })
+  }else if(j===2||j===8){
+   // Red-scarf skull and crossed sabres.
+   at(flag?334:400,247,-.04,flag?1.04:.94,()=>{
+    mirror(()=>{
+     path('M-149 100Q-14 40 122 -85Q204 -166 314 -163Q260 -71 132 -19L-134 117Z',pale,dark,6);
+     path('M-70 66Q84 -6 241 -130Q124 -16 -70 66',gold);
+     path('M-95 62Q-115 79 -107 118Q-121 143 -153 150Q-184 144 -189 127Q-167 96 -152 113Q-161 129 -155 134Q-123 132 -123 106L-136 71Z',gold,dark,5);
+     path('M-128 100L-211 151L-197 169L-114 117Z',red,dark,5);circle(14,gold,dark,4,-205,164);
+    });
+    path('M-78 -114Q-158 -141 -194 -87L-164 -86Q-136 -66 -107 -87L-184 -36Q-131 -32 -90 -64Z',red,dark,6);
+    path('M-113 -76Q-112 -161 6 -159Q128 -154 110 -53L94 -4L111 14Q105 52 63 58L57 115L40 120L30 92L25 124L7 127L0 98L-7 127L-26 124L-29 92L-37 120L-55 114L-60 61Q-107 53 -109 18L-95 -5Z',pale,dark,7);
+    path('M-117 -49Q-28 -85 112 -54L116 -108Q39 -194 -86 -145L-118 -99Z',red,dark,6);
+    path('M-106 -79Q8 -123 112 -88',null,'#ed5f3a',10);
+    mirror(()=>{
+     path('M12 -15Q42 -42 84 -41Q88 4 58 16Q12 28 12 -15Z',deep);
+     path('M72 -24Q55 -15 32 -11Q40 13 61 -4Z','#b8241c');
+     path('M54 46L87 29L80 43L63 52Z','#b77a46');
+     path('M19 41L0 16L0 37Z',dark)
+    });
+    path('M17 -153L22 -129L50 -120L22 -114L17 -94L12 -114L-14 -120L12 -129Z',gold)
+   });
+  }else if(j===3||j===4||j===5){
+   at(400,220,0,1,()=>{
+    mirror(()=>{
+     path('M0 0L111 -52L282 -96L214 -53L64 6L15 76Z',ink);
+     path('M47 29L113 2L223 -37L165 7L62 49Z',edge);
+     path('M0 -147L29 -43L123 -5L22 18L0 149Z',edge,ink,6)
+    });
+    circle(33,ink,edge,4);circle(15,edge)
+   })
+  }else{
+   // A defaced sun sigil and mismatched patches on the shipwreck.
+   at(392,160,-.18,1,()=>{
+    c.globalAlpha=.46;
+    circle(93,null,red,16);
+    for(let i=0;i<12;i++)at(0,0,tau*i/12,1,()=>path('M-10 -102L0 -128L10 -102Z',red));
+    path('M0 -111L29 -30L98 -2L29 20L0 120L-29 20L-98 -2L-29 -30Z',red)
+   });
+   for(let i=0;i<77;i++){
+    const x=rand()*800,y=rand()*480;c.globalAlpha=rand()*.36;
+    circle(rand()*28+1,'#79441d',null,0,x,y)
+   }
+   c.globalAlpha=1;
+  }
+  for(let i=1;i<14;i++){
+   const x=i*800/14;
+   at(x,0,0,1,()=>{
+    path('M0 0V480',null,'#51242434',4);path('M4 0V480',null,'#fffdda4f',2);
+    c.setLineDash([4,7]);path('M-4 0V480',null,'#54342a71',1.8);c.setLineDash([])
+   });
+  }
+  for(let i=0;i<100;i++){
+   const x=rand()*800,y=i%2?480:0;
+   at(x,y,0,1,()=>{
+    c.scale(1,y===480?-1:1);c.globalAlpha=.19*rand();
+    const d=(400-x)*rand()*.47,h=rand()*202;
+    path('M0 0L'+d+' '+h+'L18 0Z',i%3?dark:'#fffbdf')
+   })
+  }
+  // Cotton weave and flecks of worn pigment.
+  for(let i=0;i<1900;i++){
+   const x=rand()*812,y=rand()*498;
+   c.fillStyle=i%3?'#46292629':'#ffffe838';
+   c.fillRect(x,y,rand()*13+.4,.6+rand()*1.7)
+  }
+  c.restore()
+ }
+ illustrations=new T.CanvasTexture(canvas);illustrations.flipY=false;
+ illustrations.colorSpace=T.SRGBColorSpace;illustrations.anisotropy=4;
+ return illustrations
+}
+function woodTexture(){
+ if(woodSheet)return woodSheet;
+ const n=384,data=new Uint8Array(n*n*4),rand=rng(158099);
+ const knots=Array.from({length:5},()=>[rand(),rand(),.5+rand()]);
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const i=4*(y*n+x),u=x/n,t=y/n;
+  let warp=t+.007*sin(tau*(u*2+t*3))+.004*sin(tau*(u-t*7)),knot=0;
+  for(const [a,b,r] of knots){
+   const dx=abs(u-a),dy=abs(t-b),d=min(dx,1-dx)**2*51+min(dy,1-dy)**2*240;
+   if(d<3){const q=max(0,1-d/3);warp+=q*q*.05*r;knot+=q**4*(sin(d*36)*.42-.27)}
+  }
+  const rings=sin(tau*warp*31+1.6*sin(tau*(warp*9+u))),dark=1-abs(sin(tau*(warp*43+sin(tau*u)*.27)));
+  const line=.12*rings+.15*sin(tau*(warp*17+u))-.41*dark**5+.05*sin(tau*warp*131)+.063*(rand()-.5);
+  data[i]=max(0,min(255,131+175*(line+knot)));
+  data[i+1]=max(0,min(255,110+72*sin(tau*(u*3+t))+38*cos(tau*(u*13+t*7))+37*rand()));
+  data[i+2]=rand()*190+65; data[i+3]=255;
+ }
+ for(let i=0;i<2900;i++){
+  const x=rand()*n|0,y=rand()*n|0,len=rand()**3*68+3,v=rand()<.52?-37:37;
+  for(let j=0;j<len;j++){
+   const k=4*(((x+j)%n)+(y*n));data[k]=min(255,max(0,data[k]+v*sin(j/len*PI)))
+  }
+ }
+ const tex=woodSheet=new T.DataTexture(data,n,n);
+ tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.magFilter=T.LinearFilter;
+ tex.generateMipmaps=true;tex.minFilter=T.LinearMipMapLinearFilter;tex.needsUpdate=true;tex.anisotropy=4;return tex
+}
+const surfaces=new Map();
+function brush(kind){
+ if(surfaces.has(kind))return surfaces.get(kind);
+ const m=mat.clone();
+ m.customProgramCacheKey=()=>'forgotten-seas-'+kind;
+ m.onBeforeCompile=s=>{
+  s.uniforms.planks={value:woodTexture()};
+  s.vertexShader='varying vec3 vTimber, vFace;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   vTimber = position; vFace = normal;
+  `);
+  s.fragmentShader='varying vec3 vTimber, vFace; uniform sampler2D planks;\n'+s.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec3 p=vTimber, f=abs(vFace);
+   vec2 cut = f.y>.62? p.zx : (f.x>f.z?p.zy:p.xy);
+   vec3 stroke=texture2D(planks,cut*vec2(.31,.56)).rgb;
+   float stain=texture2D(planks,p.xz*.17+p.y*vec2(.18,.37)).g;
+   ${kind==='hide'?`
+    vec2 h=(cut+vec2(p.y*.35,p.z*.28))*2.2;
+    h.x+=.5*mod(floor(h.y),2.);
+    float d=length((fract(h)-.5)*vec2(.89,1.2));
+    float rim=(1.-smoothstep(.35,.47,d))*smoothstep(.25,.36,d);
+    diffuseColor.rgb*=.79+stroke.r*.31+stain*.25+.105*rim;
+    diffuseColor.rgb+=vec3(.007,.017,.024)*rim;
+   `:`
+    float alloy=smoothstep(.36,.64,diffuseColor.r)*smoothstep(.18,.37,diffuseColor.g);
+    float contrast=clamp(1.05+1.39*(stroke.r-.51)+.38*(stain-.52),.26,1.66);
+    float shine=.078*sin(p.y*18.+p.z*1.1+p.x*4.);
+    diffuseColor.rgb*=mix(contrast,1.+shine+.1*stain,alloy);
+    float gloss=smoothstep(.72,.93,diffuseColor.r)*smoothstep(.17,.48,diffuseColor.g);
+    diffuseColor.rgb+=vec3(.2,.15,.057)*gloss;
+    float salt=smoothstep(.09,.85,stroke.g)*(1.-smoothstep(-.2,.25,p.y));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.043,.107,.076),.31*salt);
+    ${kind==='ruin'?`
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.065,.096,.039),smoothstep(.31,.85,stain)*(.76-.06*p.y));
+     diffuseColor.rgb*=.75+.27*stroke.g;
+    `:`
+     float recess=smoothstep(1.47,1.69,p.y)*(1.-smoothstep(1.71,2.29,p.y));
+     diffuseColor.rgb*=1.-recess*(.31*smoothstep(1.36,2.05,abs(p.x))+.23*(1.-smoothstep(.12,.7,abs(p.x))));
+    `}
+   `}
+  `);
+ };
+ surfaces.set(kind,m);return m
+}

@@ -21,8 +21,8 @@ uniform float time, day, storm, mist, glow;
 varying vec3 world;`
 export function createSea(scene,renderer,camera){
  let hemi=new T.HemisphereLight(0xfffeff,0xd5977a,1.8),light=new T.DirectionalLight(0xffe6ad,2.4)
- light.castShadow=true;light.shadow.bias=-.00032;light.shadow.normalBias=.023
- light.shadow.mapSize.set(1536,1536)
+ light.castShadow=true;light.shadow.bias=-.00018;light.shadow.normalBias=.019
+ light.shadow.mapSize.set(2048,2048)
  Object.assign(light.shadow.camera,{left:-36,right:36,top:36,bottom:-36,near:1,far:170})
  scene.add(hemi,light,light.target)
  scene.fog=new T.FogExp2(0xffebce,.003)
@@ -54,7 +54,7 @@ export function createSea(scene,renderer,camera){
   cloud=mix(cloud,warm,(.4+.58*smoothstep(.43,.58,l))*day*(1.-storm)*(.6+.4*smoothstep(.53,.56,n)));
   cloud+=vec3(.25,.2,.11)*(1.-smoothstep(.51,.54,n))*day*(1.-storm);
   color=mix(color,cloud,rim*smoothstep(.01,.14,h)*(1.-mist*.82));
-  gl_FragColor=vec4(color,1.);
+  gl_FragColor=sRGBTransferEOTF(vec4(color,1.));
  }`}))
  sky.renderOrder=-10;sky.frustumCulled=false;scene.add(sky)
  let grid=new T.PlaneGeometry(2,2,195,195)
@@ -115,7 +115,7 @@ export function createSea(scene,renderer,camera){
  foam=max(foam,smoothstep(.620,.648,l)*smoothstep(.29,.55,b.g));
  col=mix(col,mix(vec3(.34,.57,.65),vec3(.94,1.,.98),day),clamp(foam,0.,1.));
  col=mix(col,horizon,1.-exp(-pow(depth*(.003+mist*.013),2.)));
- gl_FragColor=vec4(col,1.);
+ gl_FragColor=sRGBTransferEOTF(vec4(col,1.));
  }`}))
  sea.frustumCulled=false;scene.add(sea)
  let rainGeo=new T.BufferGeometry(),pts=new Float32Array(530*6)
@@ -141,12 +141,12 @@ export function createSea(scene,renderer,camera){
   let horizon=uni.horizon.value.copy(rgb(.105,.18,.33)).lerp(rgb(.73,.928,.99),day).lerp(rgb(1.,.56,.31),glow).lerp(rgb(.42,.52,.65),storm).lerp(rgb(.72,.79,.82),mist*.68).addScalar(flash*.5)
   uni.zenith.value.copy(rgb(.018,.04,.135)).lerp(rgb(.035,.48,.86),day).lerp(rgb(.25,.21,.51),glow).lerp(rgb(.13,.19,.29),storm).lerp(horizon,mist*.6)
   scene.fog.color.setRGB(horizon.x,horizon.y,horizon.z,T.SRGBColorSpace);scene.fog.density=.003+mist*.013
-  hemi.intensity=1.13+day*.92-storm*.46+flash*2;hemi.color.set(0xa6c8ff).lerp(new T.Color(0xfffaff),day)
-  hemi.groundColor.set(0x6878bd).lerp(new T.Color(0xffbc8d),day)
+  hemi.intensity=.93+day*.91-storm*.46+flash*2;hemi.color.set(0xa6c8ff).lerp(new T.Color(0xe0f3ff),day)
+  hemi.groundColor.set(0x6878bd).lerp(new T.Color(0xffad74),day)
   light.position.copy(sun).multiplyScalar(s<0?-61:61).add(focal)
   light.position.y=focal.y+Math.max(22,Math.abs(sun.y)*61)
-  light.target.position.copy(focal);light.color.set(s<0?0xc1d4ff:0xfff1d2).lerp(new T.Color(0xff9d5a),glow)
-  light.intensity=(1.02+day*1.38)*(1.-storm*.83)+flash*4
+  light.target.position.copy(focal);light.color.set(s<0?0xc1d4ff:0xffebc9).lerp(new T.Color(0xff9d5a),glow)
+  light.intensity=(1.16+day*1.62)*(1.-storm*.83)+flash*4
   sky.position.copy(camera.position)
   sea.position.set(Math.round(camera.position.x),0,Math.round(camera.position.z))
   rain.visible=storm>.12
@@ -164,9 +164,9 @@ export function createSea(scene,renderer,camera){
     g.rotation.set(.16,a-Math.PI/2,.27+Math.sin(a*3)*.17)
     g.scale.set(1.6,2.3*Math.sin(t*5+i)+.4,1.7)
   })
-  let refl=quality>1
+  let refl=quality>0
   uni.reflectOn.value=+refl
-  if(refl&&(frame++%2===0||t-lastUpdate>.1)){
+  if(refl&&(frame++%(quality===2?2:3)===0||t-lastUpdate>.1)){
    lastUpdate=t
    renderer.getDrawingBufferSize(uni.screen.value)
    mirror.copy(camera);mirror.position.y*=-1

@@ -46,15 +46,32 @@ function paint(){
  return canvasTexture(data,n);
 }
 const brush=paint(),glow=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
+// Lanterns and mineral veins stay legible in the dark. Their flicker depends
+// on local coordinates, so groups of windows don't blink in unison.
+glow.onBeforeCompile=s=>{
+ s.uniforms.seaTime=wind;
+ s.vertexShader='varying vec3 vEmissive;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+ #include <begin_vertex>
+ vEmissive=position/256.;`);
+ s.fragmentShader='varying vec3 vEmissive; uniform float seaTime;\n'+s.fragmentShader.replace('#include <color_fragment>',`
+ #include <color_fragment>
+ float flicker=sin(dot(vEmissive,vec3(6.,1.,-3.23))+seaTime*4.3);
+ float seams=sin(vEmissive.y*2.7+seaTime*1.77+flicker*.48);
+ float warm=smoothstep(.43,.87,diffuseColor.r-diffuseColor.b);
+ float melt=warm*(1.-smoothstep(.15,.55,diffuseColor.g));
+ diffuseColor.rgb*=1.+flicker*.07+seams*mix(.09,.24,melt);
+ diffuseColor.g+=melt*(.08+.08*seams);
+ diffuseColor.r+=melt*(.07+.07*seams);`)
+};
 function surfaceMaterial(map=brush,extent=100){
  const m=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
  m.onBeforeCompile=s=>{
   s.uniforms.seaTime=wind;s.uniforms.marks={value:brush};s.uniforms.shadeMap={value:map};s.uniforms.shadeSize={value:extent};
   s.vertexShader='attribute float flutter; attribute float surface; uniform float seaTime; varying vec3 vPaint; flat varying float vLayer; varying vec3 vFace;\n'+s.vertexShader.replace('#include <begin_vertex>',`
   #include <begin_vertex>
-  vPaint=position;vLayer=surface;vFace=abs(normal);
-  transformed.x+=flutter*(sin(seaTime*2.7+position.z+position.x*.55)+sin(seaTime*1.6+position.z*.5)*.8);
-  transformed.y+=flutter*sin(seaTime*2.+position.x*.75)*.58;`);
+  vPaint=position/256.;vLayer=surface;vFace=abs(normal);
+  transformed.x+=256.*flutter*(sin(seaTime*2.7+vPaint.z+vPaint.x*.55)+sin(seaTime*1.6+vPaint.z*.5)*.8);
+  transformed.y+=256.*flutter*sin(seaTime*2.+vPaint.x*.75)*.58;`);
   s.fragmentShader=`uniform sampler2D marks;uniform sampler2D shadeMap;uniform float shadeSize;
   varying vec3 vPaint; varying vec3 vFace;flat varying float vLayer;
   float plhash(vec2 q){
@@ -62,6 +79,7 @@ function surfaceMaterial(map=brush,extent=100){
   }
   `+s.fragmentShader.replace('#include <color_fragment>',`
   #include <color_fragment>
+  if(dot(vViewPosition,vViewPosition)<16384.){
   vec2 wall=vec2(vFace.x>vFace.z?vPaint.z:vPaint.x,vPaint.y);
   vec2 paper=vFace.y>.68?vPaint.xz:wall;
   vec4 dry=texture2D(marks,paper*.32);
@@ -71,12 +89,12 @@ function surfaceMaterial(map=brush,extent=100){
   float dust=grain.g-.5;
   vec3 pigment=diffuseColor.rgb;
   pigment*=1.+.27*tooth+.18*dust+.09*n;
-  if(vLayer==6.){
+  if(vLayer==6.||(vLayer>=11.&&vLayer<=14.)){
     vec4 stain=texture2D(shadeMap,vPaint.xz/shadeSize+.5);
     float field=smoothstep(.86,1.45,vPaint.y)*clamp(stain.g*.89+smoothstep(-.04,.16,pigment.g-pigment.r),0.,1.);
     float salt=smoothstep(.84,.90,dry.a)+smoothstep(.77,.94,grain.a);
     float furrows=abs(sin(vPaint.z*9.5+vPaint.x*1.43+wash.r*10.+dry.r*2.6));
-    float bands=(smoothstep(.77,.99,furrows)-.26)*smoothstep(.90,.20,vPaint.y);
+    float bands=(smoothstep(.77,.99,furrows)-.26)*(1.-smoothstep(.20,.90,vPaint.y));
     float edge=clamp(field*(.91+n*.3)+tooth*.22+w*.22,0.,1.);
     pigment=mix(pigment,pigment*vec3(.39,.92,.44),smoothstep(.19,.62,edge)*stain.g*.92);
     pigment*=1.+.29*w+.19*n+.16*tooth+.12*dust+.12*salt+.105*bands;
@@ -84,6 +102,26 @@ function surfaceMaterial(map=brush,extent=100){
     pigment*=mix(vec3(1.),vec3(.27,.29,.45),stain.r);
     pigment*=mix(vec3(.79,.70,.69),vec3(1.),smoothstep(.02,.53,vPaint.y+dry.r*.14));
     pigment+=vec3(.22,.15,.06)*smoothstep(.78,.94,dry.g)*smoothstep(.12,.24,pigment.r);
+    if(vLayer==11.){
+      // Frost: facets of sea ice and patches of windblown snow.
+      float ice=smoothstep(.22,.44,n+w*.35);
+      pigment=mix(pigment,vec3(.18,.65,.94),ice*(1.-stain.r)*.76);
+      float vein=abs(w+.1*n);
+      pigment+=vec3(.13,.21,.23)*ice*(1.-smoothstep(.002,.021,vein));
+      pigment+=vec3(.28)*smoothstep(.81,.985,grain.a);
+    }else if(vLayer==12.){
+      // Hairline seams and sparks on the caldera. Clear ash paths at centre.
+      float seam=abs(w+n*.12+tooth*.051);
+      float crust=smoothstep(.02,.23,n)*smoothstep(5.,12.,abs(vPaint.x));
+      pigment+=vec3(.41,.069,.016)*smoothstep(.32,.43,w+.4*tooth)*crust;
+      pigment+=vec3(.73,.09,.005)*(1.-smoothstep(.0,.018,seam))*crust;
+    }else if(vLayer==13.){
+      pigment*=mix(vec3(1.),vec3(.19,.62,.49),clamp(stain.g*.6+w*.3,0.,1.));
+    }else if(vLayer==14.){
+      float gentle=fract(.067*vPaint.x+.35*vPaint.z+n*.41);
+      float sand=pow(max(0.,sin(3.14159*gentle)),6.);
+      pigment*=.947+.1*sand;
+    }
   }else if(vLayer==1.||vLayer==10.){
     float wood=texture2D(marks,paper*vec2(.31,.85)+vec2(0.,w*.029)).b;
     pigment*=1.+(wood-.5)*.56+w*.24+n*.28;
@@ -123,13 +161,29 @@ function surfaceMaterial(map=brush,extent=100){
   }else if(vLayer==7.){
     pigment*=.95+.34*w+.22*n;
     pigment*=mix(1.,.57,smoothstep(.79,.91,dry.g));
+  }else if(vLayer==15.){
+    float stripe=fract(.52*vPaint.y+.12*w+.14*n);
+    pigment*=.95+.34*w+.22*n-.23*smoothstep(.79,.91,dry.g);
+    pigment*=mix(.78,1.08,smoothstep(.06,.19,stripe));
+    pigment+=vec3(.11,.047,.01)*(1.-smoothstep(.005,.051,stripe));
+  }else if(vLayer==16.){
+    // Fluted basalt with ember-coloured fractures.
+    float split=abs(n*.72+w*.32+.027*tooth);
+    float crack=(1.-smoothstep(.001,.012,split))*smoothstep(.17,.43,grain.r);
+    pigment*=.96+.49*w+.34*n;
+    pigment+=vec3(.53,.043,.004)*crack;
+  }else if(vLayer==17.){
+    float line=smoothstep(.321,.39,n+w*.37);
+    pigment+=vec3(.08,.14,.12)*line;
+    pigment*=.97+.16*n+.24*tooth;
   }else if(vLayer==9.){
     vec2 grid=paper*2.86;
     float seam=fract(grid.x+.38*floor(grid.y)+w*.07);
     float ridges=sin(seam*3.14159)*.38-.24;
     pigment*=1.+(ridges+n*.32)*(1.-smoothstep(.08,.64,length(fwidth(grid))));
   }
-  diffuseColor.rgb=max(vec3(.001),pigment);`);
+  diffuseColor.rgb=mix(max(vec3(.001),pigment),diffuseColor.rgb,smoothstep(86.,119.,length(vViewPosition)));
+  }`);
  };
  return m
 }
@@ -142,15 +196,21 @@ class Batch{
  quad(a,b,c,d,C,D=C,E=C,F=C){this.tri(a,b,d,C,D,F);this.tri(b,c,d,D,E,F)}
  mesh(m=mat,shadow=true){
   let g=new T.BufferGeometry;
-  g.setAttribute('position',new T.Float32BufferAttribute(this.p,3));
+  // Geometry is immutable. Encode the mesh in 1/256 m increments and use
+  // a uniform model scale so culling and Three's raycasts see the same surface.
+  const positions=new Int16Array(this.p.length);
+  for(let i=0;i<positions.length;i++)positions[i]=Math.round(this.p[i]*256);
+  g.setAttribute('position',new T.BufferAttribute(positions,3));
   for(let i=0;i<this.c.length;i++)this.c[i]=Math.min(255,Math.round(this.c[i]*255));
   g.setAttribute('color',new T.Uint8BufferAttribute(this.c,3,true));
-  g.setAttribute('flutter',new T.Float32BufferAttribute(this.f,1));g.setAttribute('surface',new T.Uint8BufferAttribute(this.s,1));g.computeVertexNormals();g.computeBoundingSphere();
+  const flutter=new Uint8Array(this.f.length);
+  for(let i=0;i<flutter.length;i++)flutter[i]=Math.round(clamp(this.f[i])*255);
+  g.setAttribute('flutter',new T.BufferAttribute(flutter,1,true));g.setAttribute('surface',new T.Uint8BufferAttribute(this.s,1));g.computeVertexNormals();g.computeBoundingSphere();
   const normals=g.attributes.normal.array,out=new Int8Array(normals.length);
   for(let i=0;i<out.length;i++)out[i]=Math.round(normals[i]*127);
   g.setAttribute('normal',new T.BufferAttribute(out,3,true));
   this.p=[];this.c=[];this.f=[];this.s=[];
-  let o=new T.Mesh(g,m);o.castShadow=m===mat&&shadow;o.receiveShadow=m!==glow;return o;
+  let o=new T.Mesh(g,m);o.scale.setScalar(1/256);o.castShadow=m===mat&&shadow;o.receiveShadow=m!==glow;return o;
  }
  box(x,y,z,w,h,d,c,rot=0,style=this.style||1){
   let prev=this.style;this.style=style;
@@ -202,11 +262,17 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
  const group=new T.Group,colliders=[],lamps=[],random=rng(seed),detailSeed=rng(seed+3434),rand=(min,max)=>min+(max-min)*detailSeed();
  const range=(a,b)=>a+(b-a)*random(),pick=arr=>arr[Math.floor(arr.length*random())];
  const start=kind==='start',port=kind==='port',cave=kind==='cave',temple=kind==='temple';
- const ground=new Batch(6),land=new Batch,fine=new Batch,lit=new Batch;
+ const frost=i>=16&&i<=19,ember=i>=20&&i<=23,delta=i>=24&&i<=27,mesa=i>=28&&i<=31;
+ const region=frost?1:ember?2:delta?3:mesa?4:0;
+ const ground=new Batch(region?10+region:6),land=new Batch,fine=new Batch,lit=new Batch;
  const phase=range(0,tau),volcanic=[5,14,15].includes(i),jade=[6,9,13].includes(i),theme=i;
- const lightStone=volcanic?0xb37261:jade?0xffe6bc:0xffdb91;
- const lane=volcanic?0xb47157:jade?0xf9da91:0xe9b077;
- const frond=volcanic?0x8c8a47:jade?0x30994f:0x59a650;
+ const lightStone=frost?0xd9f4ff:ember?0x5e555c:delta?0xb7af62:mesa?0xffbe6e:volcanic?0xb37261:jade?0xffe6bc:0xffdb91;
+ const lane=frost?0x9bd5ed:ember?0x8e695b:delta?0xcf9d5a:mesa?0xe5914f:volcanic?0xd47157:jade?0xf9da91:0xe9b077;
+ const frond=frost?0xbdd9ec:ember?0x433745:delta?0x1d603f:mesa?0xcb562d:volcanic?0x8c8a47:jade?0x30994f:0x59a650;
+ const meadow=frost?0xf2ffff:ember?0x744139:delta?0x80a930:mesa?0xffac52:volcanic?0xd19638:jade?0x8dc849:0xb7d464;
+ const strata=frost?[0x6593be,0x6799c0,0x68b5cb,0x568cb2]:ember?[0x342e3c,0x463743,0x543b44,0x30293b]:delta?[0x40614d,0x45736a,0x4f896c]:mesa?[0xbc4b36,0xc96a3b,0x9c3e31,0xc05239]:null;
+ const caps=frost?[0xeaffff,0xd4edff,0xd3f9ff]:ember?[0x583842,0x4c3a3b,0x44333b]:mesa?[0xf5b262,0xe68c47,0xf1954b]:delta?[0x438343,0x53a04f,0x6ba32a]:[0x96bf41,0x9cc73f,0x89b842];
+ const crystal=ember?0xff4821:frost?0x5ce8ff:delta?0x49ff83:mesa?0xffbd36:0x45ffec;
  function radius(x,z){let a=Math.atan2(x,z);return r*(1+(.062*sin(a*5+phase)+.055*cos(a*3+phase)+.025*sin(a*9+phase)) * smooth(2,12,Math.abs(x)))}
  function terrain(x,z){
   const d=Math.hypot(x,z)/radius(x,z);
@@ -245,7 +311,7 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
   const grass=smooth(-.035,.035,mask)*smooth(1.65,3.8,p)*(port?.65:1);
   const sand=mix(0xb17a52,lightStone,smooth(-.1,.55,y));
   const soil=mix(lane,lightStone,random()*.38);
-  const leaf=mix(frond,volcanic?0xd19638:jade?0x8dc849:0xb7d464,.32+.33*cos(.42*x+.2*z)+.27*random());
+  const leaf=mix(frond,meadow,.32+.33*cos(.42*x+.2*z)+.27*random());
   let base=mix(mix(sand,soil,smooth(.83,.58,d)),leaf,grass);
   if(port&&d<.75)base=mix(base,0xc19675,smooth(.75,.55,d)*.38);
   vertices.push([x,y,z]);colors.push(tint(base,.926+random()*.12));
@@ -265,9 +331,9 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
  const used=(x,z,rr=0)=>colliders.some(p=>(x-p.x)**2+(z-p.z)**2<(rr+p.r)**2)||
   (tower && Math.abs(x-tower.x)<3.15+1.3*rr && z>tower.z-5.8-rr && z<tower.z+5.4+rr);
  // Broken basalt and sun-bleached limestone. Rings taper and shift independently.
- const basalt=volcanic?[0x544557,0x443d52,0x534560]:jade?[0x697f6c,0x538077,0x82a088]:[0x675870,0x806573,0x666478,0x796a77,0x8e7478],sandstone=[0xb88163,0xac7664,0xa26d5b,0xc08d6b];
+ const basalt=strata|| (volcanic?[0x544557,0x443d52,0x534560]:jade?[0x697f6c,0x538077,0x82a088]:[0x675870,0x806573,0x666478,0x796a77,0x8e7478]),sandstone=frost?[0x7bb5c7,0xaedfd9,0x7caff1]:strata||[0xb88163,0xac7664,0xa26d5b,0xc08d6b];
  function rock(B,x,y,z,w,h,d,c,grass=false){
-  const oldStyle=B.style; B.style=3;
+  const oldStyle=B.style; B.style=mesa?15:ember?16:frost?17:3;
   let rot=random(),n=6,b=ring(x,y-h*.28,z,w*.88,d*.88,n,rot),m=ring(x,y+h*.34,z,w,d,n,rot),u=ring(x+w*range(-.16,.16),y+h*.87,z,w*.7,d*.66,n,rot+.15);
   for(let i=0;i<n;i++){
    m[i][0]+=range(-.2,.2)*w;m[i][1]+=range(-.12,.12)*h;
@@ -276,13 +342,33 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
   B.skin(b,m,tint(c,.27),tint(c,.81));B.skin(m,u,tint(c,.77),c);
   if(grass){
     const t=u.map(a=>[a[0],a[1]+.28,a[2]]);
-    B.skin(u,t,0x5c692b,0x87a733);u=t;
+    B.skin(u,t,region?tint(caps[2],.54):0x5c692b,region?caps[0]:0x87a733);u=t;
   }
-  for(let i=0;i<n;i++)B.tri(u[i],[x,y+h+(grass?.32:0),z],u[(i+1)%n],grass?pick([0x96bf41,0x9cc73f,0x89b842]):tint(c,1.16)); B.style=oldStyle;
-  if(y<height(x,z)+.13)fillGround(x,z,.084+w*1.88,.073+d*1.94,.76);
+  for(let i=0;i<n;i++)B.tri(u[i],[x,y+h+(grass?.32:0),z],u[(i+1)%n],grass?pick(caps):tint(c,1.16)); B.style=oldStyle;
+    if(y<height(x,z)+.13)fillGround(x,z,.084+w*1.88,.073+d*1.94,.76);
+ }
+ // Five lipped petals and an arching stamen. Rendered with the leaf litter,
+ // so flowers only cost triangles on approaching their island.
+ function hibiscus(fx,fy,fz,h,colour){
+    const twist=rand(0,tau),r=h*rand(.096,.177),angle=rand(.3,1.3);
+    const p=(u,v,w,t=.037)=>[fx+cos(twist)*u+sin(twist)*(w*cos(angle)+v*sin(angle)),
+        fy+v*cos(angle)-w*sin(angle),fz-sin(twist)*u+cos(twist)*(w*cos(angle)+v*sin(angle)),t*h];
+    const center=p(0,0,0);
+    for(let i=0;i<5;i++){
+      const a=i*tau/5,x=cos(a),z=sin(a);
+      const q=(u,v,w)=>p(r*(x*u+z*w),r*v,r*(z*u-x*w),h>.8?.055:.035);
+      const s0=q(.7,.44,-.58),s1=q(.61,.33,.41),s2=q(1,.72,-.15);
+      const head=tint(colour,1.29);
+      fine.tri(center,s0,s1,0x86143d,colour,colour);
+      fine.tri(s0,s2,s1,colour,head,mix(head,0xffd685,.24));
+    }
+    const tip=p(.19*r,.88*r,.1*r,.051);
+    fine.tri(p(-r*.15,.18*r,0),tip,p(r*.16,.18*r,0),0xff7800,0xffef82,0xffa615);
+    fine.tri(p(.22*r,.15*r,-.12*r),tip,p(.04*r,.16*r,.17*r),0xffe217,0xfff691,0xe68815);
  }
  function bush(x,y,z,h,flower=false){
-   fillGround(x,z,h*1.16,h*.96,.67);fillGround(x,z,h*1.54,h*1.58,.65,1);const palette=pick([[0x256340,0x61b441,0x9cdb42],[0x11634c,0x22984b,0x6fcd43],[0x136150,0x16945c,0x5cb564]]);
+   const prev=fine.style;fine.style=2;
+   fillGround(x,z,h*1.16,h*.96,.67);if(!frost&&!ember&&!mesa)fillGround(x,z,h*1.54,h*1.58,.65,1);const palette=frost?[0x39607b,0x6db8b2,0xecfeff]:ember?[0x5b2548,0xc14128,0xff9838]:mesa?[0x965a26,0xcb863c,0xffcc66]:pick([[0x256340,0x61b441,0x9cdb42],[0x11634c,0x22984b,0x6fcd43],[0x136150,0x16945c,0x5cb564]]);
    let a=random()*tau;
    for(let i=0;i<9;i++){
      a+=2.4;const p=local(x,y,z,a),len=range(.4,.96)*h,target=range(.19,.89)*h,w=range(.065,.17)*h,tip=p(0,target,len,.04*h);
@@ -294,15 +380,185 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
    }
    if(flower)for(let i=0;i<4;i++){
     let fx=x+range(-.36,.36)*h,fz=z+range(-.36,.36)*h,fy=y+range(.66,1.18)*h,c=pick([0xf64234,0xff760e,0xffae22,0xff5652]);
-    for(let j=0;j<5;j++){
-      const p=local(fx,fy,fz,j*tau/5);
-      fine.tri(p(0,-.25*h,0),p(.079*h,.1*h,.13*h),p(-.059*h,.12*h,.11*h),0xa02621,c,tint(c,1.3));
+    // Stems anchor individual flowers to each clump.
+    const tip=[fx,fy,fz,.037*h],tone=tint(palette[0],.72);
+    fine.tri([x-.018*h,y,z],[x+.034*h,y,z],tip,tone,palette[1],palette[2]);
+    fine.tri([x,y,z-.015*h],[x,y,z+.037*h],tip,tone,palette[1],palette[2]);
+    if(i===1||i===3||detailSeed()>.63)hibiscus(fx,fy,fz,h,c);
+    else{
+     for(let j=0;j<5;j++){
+       const p=local(fx,fy,fz,j*tau/5);
+       fine.tri(p(0,-.18*h,0,.022*h),p(.066*h,.1*h,.13*h,.044*h),p(-.059*h,.12*h,.11*h,.048*h),0xa02621,c,tint(c,1.23));
+     }
+     fine.tri([fx-.055*h,fy,fz,.033*h],[fx+.055*h,fy,fz,.033*h],[fx,fy+.19*h,fz,.047*h],0xffda28)
     }
-    fine.tri([fx-.055*h,fy,fz],[fx+.055*h,fy,fz],[fx,fy+.19*h,fz],0xffda28)
+   }
+   fine.style=prev;
+ }
+ const distantTrees=new Batch(2);
+ // The outer seas use region-specific terrain, landmarks and silhouettes.
+ function iceSpear(x,z,radius,h,c=0x5eccef){
+   const old=land.style;land.style=17;const y=height(x,z)-.35,dx=rand(-.43,.43)*radius,dz=rand(-.39,.39)*radius;
+   const v=(f,r1)=>ring(x+dx*f,y+h*f,z+dz*f,radius*r1,radius*r1*.81,6,.47);
+   const a=v(0,.84),b=v(.66,1),t=v(.82,.93);
+   for(let j=0;j<6;j++){
+     let k=(j+1)%6,B=tint(c,j%2?.6:.91),C=tint(c,j%2?1.09:.89),q=[x+dx,y+h,z+dz];
+     land.quad(a[j],b[j],b[k],a[k],0x275993,B,C,0x346794);
+     land.quad(b[j],t[j],t[k],b[k],B,0xe9ffff,0xc0f4ff,C);
+     land.tri(t[j],q,t[k],0xe8f9ff,0xffffff,0x96edff);
+     if(j%2){
+      const low=v(.21,.91)[k],high=v(.79,.99)[k];
+      function ribbon(P,B,f){return [P[0]*(1-f)+B[0]*f,P[1],P[2]*(1-f)+B[2]*f]}
+      lit.tri(low,ribbon(high,t[j],.051),high,0x2789ba,0xe7fbff,0x62ccff)
+     }
+   }
+   land.style=old;fillGround(x,z,radius*1.67,radius*1.67,.66);collide(x,z,radius*.98,h);
+ }
+ function basaltFan(x,z,radius,h,tall=false){
+   const y=height(x,z)-.55,towerH=tall?h:h*.66;
+   const count=10;
+   let a=rand(0,tau),offset=rand(-.11,.11);
+   const contour=(t,k)=>ring(x+t*radius*offset,y+t*towerH,z,radius*k,radius*k,count,a);
+   const loops=[[0,1.08],[.39,.8],[.72,.44],[.91,.37],[1,.31],[.92,.261]].map(([u,w])=>contour(u,w));
+   for(let i=0;i<loops.length;i++)for(let j=0;j<count;j++){
+    const p=loops[i][j];p[0]+=rand(-.017,.017)*radius;p[1]+=rand(-.03,.03)*towerH;p[2]+=rand(-.026,.026)*radius;
+   }
+   land.style=16;
+   for(let j=0;j<count;j++){
+     let angle=j*tau/count,k=(j+1)%count,lava=(j%3===0?0xfa6314:0xf32709);
+     for(let i=1;i<loops.length;i++){
+       let c=i===5?0xc33819:strata[(i+j)%4],q=loops[i],p=loops[i-1];
+       land.quad(p[j],q[j],q[k],p[k],tint(c,.6),c,c,tint(c,.71));
+       if(j%3===0){
+        const edge=(row,f)=>[row[j][0]*(1-f)+row[k][0]*f+cos(a+angle)*.34,row[j][1]*(1-f)+row[k][1]*f+.16,row[j][2]*(1-f)+row[k][2]*f+sin(a+angle)*.34];
+        lit.quad(edge(p,0),edge(q,0),edge(q,.11),edge(p,.11),lava,lava,0xffcf33,0xff7c18);
+       }
+     }
+     lit.tri(loops[5][j],loops[5][k],[x,y+towerH*.97,z],0xff3d0b,0xff8a0b,0xfff138);
+   }
+   land.style=0;
+   lamps.push({x,y:y+towerH+.3,z,color:0xff5412});
+   fillGround(x,z,radius*1.6,radius*1.6,.81);
+   collide(x,z,radius*.96,towerH);
+ }
+ function hoodoo(x,z,radius,h,lean=1){
+   const y=height(x,z)-.49,n=8,rot=rand(0,tau),shift=rand(-.12,.12);
+   const strataLine=[[0,1.04],[.13,.97],[.29,.8],[.4,.61],[.495,.63],[.515,.79],[.56,.81],[.56,.59],[.69,.55],[.79,.52],[.79,.82],[.86,.87],[.965,.74],[.978,.72],[1,.68]];
+   const slopes=Array.from({length:n},()=>rand(.91,1.09));
+   const sections=strataLine.map(([f,w])=>ring(x+radius*lean*.29*f,y+f*h,z+shift*f*radius,radius*w,.9*radius*w,n,rot).map(([u,v,q],j)=>[x+(u-x)*slopes[j],v+h*.012*sin(6*rot+j*3+f*2),z+(q-z)*slopes[j]]));
+   const hues=[0x963c32,0xc45c38,0xc06034,0xbc4622,0xed9b62,0x883626,0xf08a46,0x973936,0xaa3e2e,0xcb522b,0x673430,0xf5a055,0xb4492a,0xffbd66,0xe6713d];
+   land.style=15;
+   for(let i=1;i<sections.length;i++)land.skin(sections[i-1],sections[i],tint(hues[i],.8),hues[i]);
+   for(let j=0;j<n;j++)land.tri(sections.at(-1)[j],[x+radius*.2,y+h,z],sections.at(-1)[(j+1)%n],0xffb051);
+   land.style=0;
+   collide(x,z,radius*.91,h);fillGround(x,z,radius*1.55,radius*1.55,.7)
+ }
+ function strap(B,p0,p1,r0,r1,c,n=6){
+   let a=ring(...p0,r0,r0,n),b=ring(...p1,r1,r1,n);
+   B.skin(a,b,tint(c,.6),c);
+ }
+ function kelp(B,x,y,z,w,c){
+   const n=7,rot=rand(0,tau),a=ring(x,y,z,w*.54,w*.47,n,rot),b=ring(x,y+w*.39,z,w,w*.87,n,rot+.22),t=ring(x,y+w*.69,z,.67*w,.69*w,n,rot+.44);
+   for(let j=0;j<n;j++){
+     const i=(j+1)%n;
+     const dark=tint(c,.36),mid=tint(c,.68),p=[x,y+.75*w,z],rim=mix(c,0xaeec37,rand(.13,.41));
+     B.quad(a[j],b[j],b[i],a[i],dark,mid,mid,dark);
+     B.quad(b[j],t[j],t[i],b[i],mid,c,rim,mid);
+     B.tri(t[j],p,t[i],c,rim,c);B.tri(a[j],[x,y-.08*w,z],a[i],dark)
    }
  }
- const distantTrees=new Batch;
+ function mangrove(x,z,h,giant=false){
+   const y=height(x,z)-.28,r=h*.056,biome=[0x268b47,0x17765b,0x398834,0x135e48,0x21753e];
+   const center=[x+h*.09,y+h*.32,z-h*.04],top=[x+h*.17,y+h*.75,z+h*.11];
+   const leaf=giant?land:fine;
+   const limbs=giant?9:5;
+   leaf.style=10;
+   const trunk=0x674137;
+   strap(leaf,center,top,r*1.21,r*.79,trunk);
+   for(let j=0;j<limbs;j++){
+     const a=tau*j/limbs,p=local(x,y,z,a),u=p(0,h*.145,h*.19),w=p(0,-.8,h*.26);
+     w[1]=Math.min(y-.37,height(w[0],w[2])-.27);
+     strap(leaf,w,u,r*.46,r*.71,trunk,5);
+     strap(leaf,u,center,r*.71,r*1.02,0x905537,5);
+     const rootShade=w;fillGround(rootShade[0],rootShade[2],r*1.67,r*1.45,.63);
+     let d=rand(giant?.24:.13,giant?.43:.22)*h;
+     const joint=p(-h*.03,h*.51,d*.66),crown=p(0,rand(.58,.8)*h,d);
+     strap(leaf,center,joint,r,r*.79,0x704638,5);
+     strap(leaf,joint,crown,r*.79,r*.55,0x6a483d,5);
+     leaf.style=2;
+     const col=biome[j%5];
+     kelp(leaf,...crown,h*.21,col);
+     if(!giant){
+       let lo=ring(crown[0],crown[1]-.08,crown[2],h*.128,h*.122,5),hi=ring(crown[0],crown[1]+h*.095,crown[2],h*.217,h*.193,5,.31);
+       distantTrees.skin(lo,hi,tint(col,.43),col);
+       for(let n=0;n<5;n++)distantTrees.tri(hi[n],hi[(n+1)%5],[crown[0],crown[1]+.17*h,crown[2]],col,tint(col,1.08),mix(col,0xace236,.22));
+     }
+     for(let i=0;i<3;i++){
+       const q=local(...crown,rand(0,tau)),w=h*rand(.12,.19),A=q(0,.28*w,w),B=q(0,-h*rand(.11,.38),w+.08,.087);
+       fine.tri(q(-.063,.31*w,w),q(.12,.34*w,w),B,0x2d8140,0x357142,0x98bf33);
+       for(let j=0;j<4;j++){
+         const f=j/4,v=A[1]*(1-f)+B[1]*f;
+         fine.tri([A[0]-.06,v,A[2]],[A[0]+.07,v,A[2]],[B[0]+(j%2?-.18:.16),v-.264,B[2]+.12,.08],0x27622f,0x95b62e,0x469638)
+       }
+     }
+     leaf.style=10;
+   }
+   leaf.style=2;kelp(leaf,...top,h*.24,0x2f9347);
+   leaf.style=0;
+   if(!giant)strap(distantTrees,[x,y,z],top,r*1.31,r,0x684031);
+   collide(x,z,h*.164,h);fillGround(x,z,h*.51,h*.51,.77)
+ }
+ function pine(x,z,h){
+   const y=height(x,z)-.27;
+   let dark=0x14475c,blue=0x308594,white=0xe8faff;
+   fine.style=10;
+   fine.pole(x,y,z,.046*h,h*.83,.014*h,0x7d5140,7);
+   distantTrees.pole(x,y,z,.035*h,h*.37,.026*h,0x65443f,5);
+   distantTrees.pole(x,y+h*.245,z,h*.205,.77*h,.057,0x97cedd,7);
+   fine.style=2;
+   for(let j=0;j<5;j++){
+    const start=(.21+j*.144)*h,w=(.216-j*.029)*h,tipY=y+start+.25*h;
+    let a=ring(x,y+start,z,w,w,10,j*.71),b=ring(x,y+start+.36*w,z,w*.79,w*.79,10,j*.71);
+    for(let i=0;i<10;i++){
+     a[i][1]-=rand(0,.25)*w;b[i][1]-=rand(0,.28)*w;
+    }
+    for(let i=0;i<10;i++){
+     const k=(i+1)%10;
+     fine.tri(a[i],a[k],[x,y+start,z],dark);
+     fine.quad(a[i],b[i],b[k],a[k],dark,blue,blue,dark);
+     fine.tri(b[i],[x,tipY,z],b[k],i%2?0xaed8f0:white,white,white)
+    }
+   }
+   fine.style=0;fillGround(x,z,h*.37,h*.37,.61);collide(x,z,h*.055,h)
+ }
+ function cactus(x,z,h){
+   let y=height(x,z)-.33,r=.081*h,green=0x568b50;
+   land.pole(x,y,z,r,h,r*.84,green,8);land.pole(x,y+h,z,r*.84,r*.9,.02,0x83a34a,8);
+   for(let s of [-1,1]){
+    let k=.39+.1*s,dx=x+s*h*.19,a=[x,y+h*k,z],b=[dx,y+h*(k+.14),z],c=[dx,y+h*.9,z];
+    strap(land,a,b,r*.64,r*.75,0x4c985c);
+    strap(land,b,c,r*.75,r*.65,green);
+    land.pole(dx,c[1],z,r*.656,r*.66,.005,0x7fb554,6);
+    hibiscus(dx,c[1]+r*.55,z,h*.47,0xf94629);
+   }
+   fillGround(x,z,h*.31,h*.28,.69);collide(x,z,h*.119,h)
+ }
+ function burned(x,z,h){
+   const y=height(x,z)-.33,c=0x392937,ash=0x563942,a=[x,y,z],b=[x+.29,y+.4*h,z],tip=[x-.25,y+.87*h,z+.24];
+   strap(land,a,b,h*.074,h*.044,c);strap(land,b,tip,h*.054,.026,ash);
+   for(let i=0;i<4;i++){
+    let p=local(x,y,z,i*2.39),u=p(.12,.55*h,h*.18),v=p(.08,.75*h,h*.24);
+    strap(land,b,u,h*.046,h*.034,c,5);strap(land,u,v,h*.041,.052,ash,5);
+    land.pole(...v,.08,.23,.015,0x944e36,5)
+   }
+   fillGround(x,z,h*.35,h*.32,.7);collide(x,z,h*.076,h)
+ }
+
  function palm(x,z,h,bend=0,tilt=0){
+   if(frost)return pine(x,z,h*1.22);
+   if(ember)return burned(x,z,h*.78);
+   if(mesa)return cactus(x,z,h*.54);
+   if(delta)return mangrove(x,z,h*1.34);
    const y=height(x,z)-.13, girth=.17+h*.018;
    const center=t=>[x+bend*(t*1.8-.8*t*t)+.18*sin(t*5),y+h*t,z+tilt*t*(1.7-.7*t)];
    fine.style=10;fillGround(x,z,1.53,1.45,.64);
@@ -311,6 +567,13 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
      let t=i/12,e=(i+1)/12;
      fine.skin(cross(t,1),cross(e-.015,.91),pick([0x8a4729,0x7d482e,0x88492e]),pick([0xcd8550,0xd78c54,0xc28852]));
      fine.skin(cross(e-.015,.91),cross(e,1),0x6c3826,0xc17a42);
+   }
+   for(let j=0;j<7;j++){
+    const p=local(x,y,z,j*tau/7),t=rand(.21,.51),length=girth*rand(1.54,2.4);
+    const f0=p(-girth*.53,-.01,girth*.97),f1=p(girth*.5,-.01,girth*.97);
+    const f2=p(.03,.07,length),f3=p(0,t,girth*.88);
+    fine.tri(f0,f2,f3,0x4c3027,0x704132,0xbc7544);
+    fine.tri(f1,f2,f3,0x64352d,0x804832,0xa96434);
    }
    collide(x,z,girth*1.08,h);
    fine.style=2;const top=center(1),off=random()*tau;
@@ -325,25 +588,37 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
    for(let i=0;i<13;i++){
     const p=local(...top,off+i*2.4),l=(h*.37+1.18)*range(.8,1.05)*(i>9?.72:1),rise=l*(i<5?.19:i<10?.38:.63),drop=l*(i<5?.49:i<10?.33:.35);
     const C=colors[i<5?(i%2?1:3):i<10?i%4:2];
+    // Split fronds taper into light and curl down past the crown.
     let prev=null;
-    for(let j=0;j<=7;j++){
-      const t=j/7, width=(.036+.126*Math.pow(sin(pi*t),.77))*l*(j===7?.03:1),z1=l*t, y1=rise*(1-(1-t)**3)-drop*t*t;
-      const edge=(side,slit)=>p(side*width,y1-width*.47,z1-width*.42+slit,.106*t);
-      const rib=p(0,y1,z1,.12*t),left=edge(-1,0),right=edge(1,0);
+    const steps=(start&&z<-14)?16:11;
+    const roll=rand(-.57,.57),bow=rand(-.091,.091);
+    for(let j=0;j<=steps;j++){
+      const t=j/steps,width=(.025+.117*Math.pow(sin(pi*t),.78))*l*(j===steps?.02:1),
+            z1=l*t, y1=rise*(1-(1-t)**3)-drop*t*t,
+            offset=bow*t*t*l;
+      const edge=(side,slit,variation=1)=>p(offset+side*width*variation,y1-width*(.49+.32*side*roll)*variation,z1-width*.74+slit,.16*t);
+      const rib=p(offset,y1,z1,.12*t),left=edge(-1,0,rand(.71,1.15)),right=edge(1,0,rand(.73,1.12));
+      const centerC=mix(C[1],0xb0de5e,.26+Math.min(.5,t*.63));
       if(prev){
-        const c0=mix(C[0],C[2],t*.62),c1=mix(C[1],C[2],t*.65);
-        fine.quad(prev[1],prev[0],rib,left,c0,c1,C[2],C[1]);
-        fine.quad(prev[0],prev[2],right,rib,c1,c0,c0,C[2]);
+        const c0=mix(C[0],C[2],.54*t),c1=mix(C[1],C[2],t*.67);
+        fine.quad(prev[1],prev[0],rib,left,c0,prev[3],centerC,c1);
+        fine.quad(prev[0],prev[2],right,rib,prev[3],tint(c0,.69),c0,centerC);
+        if(steps>11&&j<steps-1){
+         // Individual pinnae catch sunlight below the main silhouette.
+         const side=(j%2?1:-1),f0=side===1?right:left;
+         fine.tri(rib,f0,edge(side,-l*.045,1.29),c1,c1,c0);
+        }
       }
-      prev=[rib,edge(-1,j%2?.13:.052),edge(1,j>1?.095:0)];
+      const serration=j<2?.001:l/steps;
+      prev=[rib,edge(-1,serration*rand(.21,.58)),edge(1,serration*rand(.17,.48)),centerC];
     }
    }
    for(let i=0;i<4;i++)rock(fine,top[0]+cos(i*1.5)*.32,top[1]-.34,top[2]+sin(i*1.5)*.32,.19,.4,.18,pick([0x85451d,0xc58724,0xaa7130]));
    fine.style=0;bush(x,y+.12,z,1.3,random()>.5);
  }
  const banners=f===2?[0xb42329,0xa21f2c,0x53263f,0xee7921]:f===1?[0x187052,0xedc166,0x59ad49,0x106559]:[0xd3422a,0x0f8895,0xe89c16,0xfcde87,0x9b2f48];
- const walls=[0xffdda1,0xefa455,0xf2d999,0x97c6b6,0xffb873,0xf1ba86];
- const roofs=f===2?[0x6d2d3e,0x90263e,0xa13429]:f===1?[0x477d51,0x57834a,0x178479]:[0xbd3c25,0xe6632d,0x20738a,0xd94722,0x267880];
+ const walls=frost?[0x7a867b,0xa04d44,0x8e684d,0x34637d,0xce8f59]:ember?[0x8a4538,0x8e6870,0x4e3e52,0xa46248]:delta?[0x68ab7e,0xffbf4b,0x90b451]:mesa?[0xce7e53,0xe9a46c,0xfad597]:[0xffdda1,0xefa455,0xf2d999,0x97c6b6,0xffb873,0xf1ba86];
+ const roofs=frost?[0xe8f6ff,0xc9f0ff,0xcceaff]:ember?[0x352a3e,0x8f2626,0x513a3c]:delta?[0x226f49,0x27664f,0x50a442]:mesa?[0x116c72,0x00968c,0x357486]:f===2?[0x6d2d3e,0x90263e,0xa13429]:f===1?[0x477d51,0x57834a,0x178479]:[0xbd3c25,0xe6632d,0x20738a,0xd94722,0x267880];
  const deck=0xa6643f;
  function flag(x,y,z,size,c){
    land.pole(x,y,z,.055*size,2.4*size,.036*size,tar,5);
@@ -369,6 +644,7 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
  function building(x,z,w,d,rot,levels){
    const y=height(x,z),H=levels*3.2,wall=pick(walls),roof=pick(roofs),p=local(x,y,z,rot);
    const cube=(B,a,b,c,W,H,D,C)=>B.box(...p(a,b,c),W,H,D,C,rot,C===wall?4:1);
+   fillGround(x,z,w*.98,d*.98,.75);
    cube(land,0,H/2-.6,0,w,H+1.2,d,wall);
    cube(land,0,.07,0,w+.21,1.1,d+.21,0x8e6856);
    for(let s of [-1,1])for(let t of [-1,1]){
@@ -421,6 +697,46 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
     for(let i=-6;i<=6;i++)cube(fine,i*w/12,3.6,d*.5+1,.085,1,.085,timber);
     for(let s of [-1,1])cube(land,s*(w*.5-.08),1.52,d*.5+.87,.222,3.1,.22,timber);
    }
+   if(Math.abs(x)<12){
+    // Market street. Painted trade signs, vented shutters and planter boxes.
+    const front=.5*d;
+    for(let i=0;i<levels;i++)for(let side of [-1,1]){
+     const cx=side*w*.324,cy=i*3.2+1.53;
+     for(let c of [-1,1]){
+      const x1=cx+.763*c;
+      for(let j=0;j<5;j++){
+       const y1=cy+(j-2)*.24;
+       fine.quad(p(x1-.18,y1,front+.18),p(x1+.18,y1,front+.18),
+          p(x1+.18,y1+.053,front+.21),p(x1-.18,y1+.053,front+.21),tint(roof,.43),tint(roof,.58),tint(roof,1.08),tint(roof,1.26));
+      }
+     }
+     if(i===1||!i&&detailSeed()>.5){
+       const y1=cy-.99;
+       cube(fine,cx,y1,front+.283,1.369,.32,.487,0xa87547);
+       cube(fine,cx,y1+.158,front+.285,1.43,.094,.514,timber);
+       for(let j=-4;j<=4;j++){
+          const ox=cx+j*.127,oy=y1+rand(.35,.52),oz=front+rand(.14,.41),pt=p(ox,oy,oz);
+          fine.tri(p(ox-.12,y1+.23,oz),p(ox+.12,y1+.23,oz),p(ox+rand(-.18,.18),oy+.09,oz+.17,.041),0x026743,0x29934b,0x9aca42);
+          if(j%2===0)hibiscus(...pt,.61,detailSeed()<.5?0xff4036:0xff9f28);
+       }
+     }
+    }
+    const u=-w*.328,h=levels>1?2.75:2.84,hang=front+(levels>1?1.31:.87),
+      bg=detailSeed()<.5?0x075667:0x912a2b;
+    cube(fine,u,h+.13,(front+hang)*.5,.115,.164,hang-front+.2,timber);
+    for(let s of [-1,1])cube(fine,u,h-.111,hang-.36+s*.247,.065,.51,.084,tar);
+    cube(fine,u,h-.62,hang-.36,.16,.839,.926,timber);
+    const sign=(v,x1,y1)=>p(u+v,h-.62+y1,hang-.36+x1);
+    const med=(v,a,r)=>sign(v,r*cos(a),r*sin(a));
+    for(let side of [-1,1]){
+      for(let i=0;i<12;i++){
+       let a=i*tau/12,b=a+tau/12;
+       fine.tri(sign(.098*side,0,0),med(.098*side,a,.34),med(.098*side,b,.34),bg);
+       fine.quad(med(.097*side,a,.34),med(.097*side,b,.34),med(.084*side,b,.396),med(.084*side,a,.396),gold);
+       fine.tri(med(.106*side,a,.066),med(.106*side,b,.066),med(.106*side,(a+b)*.5,i%3?.14:.267),sun)
+      }
+    }
+   }
    const peak=H+w*.32;
    for(let s of [-1,1]){
      land.tri(p(0,peak,s*d*.5),p(w/2,H-.04,s*d*.5),p(-w/2,H-.04,s*d*.5),wall);
@@ -435,6 +751,22 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
      for(let e of [-1,1])land.quad(plane(0,e,.12),plane(1,e,.086),plane(1,e,-.2),plane(0,e,-.19),timber);
    }
    cube(land,0,peak+.093,0,.29,.26,d+1.59,tint(roof,1.26));
+   if(frost){
+    for(let s of [-1,1])for(let i=-5;i<6;i++){
+      const a=i/5,v=p(s*(w*.5+.53),H-.11,a*d*.5);
+      fine.pole(...v,.088,-rand(.24,.81),.014,0x9eeaff,5);
+    }
+   }else if(ember){
+     const u=p(1.26,peak+.18,-d*.25);
+     land.pole(...u,.92,3.57,.54,0x382d3c,8);
+     lit.pole(u[0],u[1]+3.57,u[2],.54,.21,.53,0xff5609,8);
+     land.pole(u[0],u[1]+3.78,u[2],.73,.19,.72,0x4c3b4e,8)
+   }else if(mesa&&levels>1){
+     let a=p(0,peak-.23,0);
+     land.pole(...a,1.31,1.06,1.36,0x077982,9);
+     land.pole(a[0],a[1]+1.06,a[2],1.36,.97,.19,0x14ac9b,9);
+     land.pole(a[0],a[1]+2.03,a[2],.21,1.1,.02,gold,7)
+   }
    cube(land,-1.34,peak-.55,-d*.22,.8,2.3,.74,0xcf8662);
    cube(land,-1.34,peak+.55,-d*.22,.97,.25,.9,timber);
    if(random()>.65)flag(...p(0,peak+.12,.2),1.3,roof)
@@ -442,10 +774,18 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
  function barrel(x,z,s=1,y=height(x,z)){
    const r=.42*s; if(y<height(x,z)+.07)fillGround(x,z,r*1.88,r*1.71,.78);
    const body=(t,w)=>ring(x,y+t*s,z,r*w,r*w,9);
+   let old=fine.style;fine.style=1;
    fine.skin(body(0,.84),body(.54,1),timber,deck);
    fine.skin(body(.54,1),body(1.09,.84),deck,timber);
    for(let t of [.1,.89])fine.skin(body(t,.928),body(t+.095,.963),tar);
    fine.pole(x,y+1.07*s,z,r*.855,.029*s,r*.855,0xb47a47,9);
+   for(let j=0;j<9;j++){
+    const p=(a,t,w)=>[x+cos(a)*r*w,y+t*s,z+sin(a)*r*w];
+    const a=j*tau/9,b=a+.031;
+    fine.quad(p(a,.22,.924),p(b,.22,.924),p(b,.54,1.006),p(a,.54,1.006),timber);
+    fine.quad(p(a,.54,1.006),p(b,.54,1.006),p(b,.89,.908),p(a,.89,.908),timber)
+   }
+   fine.style=old;
  }
  function market(x,z,rot){
    let y=height(x,z),p=local(x,y,z,rot),color=pick(banners);
@@ -509,6 +849,13 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
   for(let s of [-1,1]){
    const x=s*9;
    jetty(x);
+   // Cargo lashings and mooring lamps at the tips of the piers.
+   const postX=x+1.36*s,postZ=.765*r+3.8*Math.floor((r+2.98-.765*r)/3.8);
+   land.pole(postX,1.52,postZ,.088,1.83,.083,tar,6);
+   fine.pole(postX,3.32,postZ,.31,.16,.207,gold,6);
+   lit.pole(postX,3.44,postZ,.181,.45,.233,0xffcf6d,6);
+   fine.pole(postX,3.89,postZ,.35,.28,.041,tar,6);
+   lamps.push({x:postX,y:3.71,z:postZ,color:0xffbb60});
    watchtower(s*14,r*.665,range(7,10),3.16);
    for(let j=0;j<5;j++){
     const zz=(.48-j*.23)*r;
@@ -568,13 +915,23 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
   }
   for(let i=0;i<6;i++){
    let x=i%2?4.7:-4.7,z=r*(.69-i*.17),y=height(x,z);
-   land.pole(x,y,z,.123,3.4,.091,tar,5);fine.box(x,y+3.33,z,.77,.13,.58,tar);
-   lit.box(x,y+3,z,.41,.61,.41,0xffbd4b);lamps.push({x,y:y+3,z});
-   fine.box(x,y+2.68,z,.58,.1,.58,tar)
+   fillGround(x,z,.59,.56,.67);collide(x,z,.17,3.54);
+   land.pole(x,y,z,.135,2.7,.091,tar,6);
+   for(let j=0;j<3;j++)fine.pole(x,y+.13*j,z,.29-.051*j,.13,.29-.051*j,j===1?0xc49460:timber,6);
+   fine.pole(x,y+2.49,z,.13,.19,.38,gold,6);
+   lit.pole(x,y+2.68,z,.27,.68,.33,0xffbc47,6);lamps.push({x,y:y+3,z,color:0xffb051});
+   for(let j=0;j<6;j++){
+    const p=(b,w,t)=>[x+cos(b)*w,y+t,z+sin(b)*w];
+    let a=j*pi/3;
+    fine.quad(p(a-.084,.28,2.64),p(a+.084,.28,2.64),p(a+.084,.34,3.38),p(a-.084,.34,3.38),tar)
+   }
+   fine.pole(x,y+3.356,z,.47,.266,.055,0x26373e,6);
+   fine.pole(x,y+3.611,z,.068,.19,.013,gold,6);
+   fine.pole(x,y+2.64,z,.33,.083,.32,tar,6)
   }
  }
  function jewel(x,y,z,h,c){
-  if(h>1.3&&lamps.length<10)lamps.push({x,y:y+h*.68,z});
+  if(h>1.3&&lamps.length<10)lamps.push({x,y:y+h*.68,z,color:c});
   const points=ring(x,y+h*.54,z,h*.23,h*.23,5);
   for(let i=0;i<5;i++){
    let a=points[i],b=points[(i+1)%5],v=tint(c,i%2?1:.56);
@@ -583,13 +940,13 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
   }
  }
  if(temple){
-  land.style=5;const y=height(0,0),stone=jade?0x9ca67c:0xaf8667,shade=0x5a4b53,lichen=0x789641,teal=jade?0x394977:theme===8?0x852d32:0x066264;
+  land.style=5;const y=height(0,0),stone=frost?0x8cb5c8:ember?0x403448:delta?0x52926d:mesa?0xd88854:jade?0x9ca67c:0xaf8667,shade=frost?0x38588b:0x5a4b53,lichen=caps[1],teal=frost?0x345698:ember?0xba3723:delta?0x10605c:mesa?0x009d9b:jade?0x394977:theme===8?0x852d32:0x066264;
   for(let s of [-1,1]){
     for(let i=0;i<5;i++){
      let x=5.21*s,z=4.5*(i-2),t=height(x,z),h=i===0||i===4?8.3:9.6;
      collide(x,z,1.58,h);
      land.box(x,t+2,z,1.55,7.48,1.55,shade);
-     for(let q=0;q<7;q++)land.box(x,y+q*1.1+.36,z,2.5-q*.11,1.04,2.53-q*.11,pick(jade?[stone,0xa0a579,0x80916a]:[stone,0xb38a5d,0xc4905d,0xb9844d]));
+     for(let q=0;q<7;q++)land.box(x,y+q*1.1+.36,z,2.5-q*.11,1.04,2.53-q*.11,pick(region?[stone,tint(stone,1.3),tint(stone,.85)]:jade?[stone,0xa0a579,0x80916a]:[stone,0xb38a5d,0xc4905d,0xb9844d]));
      land.box(x,y+6.85,z,2.7,.32,2.7,teal);land.box(x,y+7.13,z,2.99,.23,2.99,gold);
      land.box(x,y+7.52,z,3.43,.57,3.13,stone);land.box(x,y+.35,z,3.3,1.2,3.3,stone);
      
@@ -609,7 +966,7 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
         if(k%2===0)lit.tri(rune(a,.48),rune(a+.93,.35),rune(a-.93,.35),0x42c7b9)
        }
      }
-     if(i!==2)jewel(x,y+1.23,z+1.42,.84,0x33efe5);
+     if(i!==2)jewel(x,y+1.23,z+1.42,.84,region?crystal:0x33efe5);
      if(i<4)land.box(x,y+7.58,z+2.25,2.41,.7,2.3,stone);
     }
     for(let step=0;step<4;step++)land.box(s*(9+step*1.49),y+1.5-step*.79,0,3.6,6.3-step*1.2,14.4-step*.46,step%2?0xa38e63:0xbda270);
@@ -646,14 +1003,14 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
     for(let j=0;j<3;j++){
      let x=(j-1)*3.36;
      land.pole(x,y+10.06,z,.86,2.05,.08,0xa57656,5);
-     jewel(x,y+11.47,z,j===1?2.16:1.04,0x20ffd6)
+     jewel(x,y+11.47,z,j===1?2.16:1.04,region?crystal:0x20ffd6)
     }
   }
   for(let i=0;i<4;i++)land.box(0,y+8.2+i*.81,0,14.3-2.27*i,.81,12.76-2.26*i,i%2?stone:0x8e674a);
 
-  if(theme===8||theme===13){
+  if(theme===8||theme===13||region){
    for(let s of [-1,1]){
-    const x=s*7.45,z=16,y=height(x,z),C=theme===8?0xb97453:0x678867;
+    const x=s*7.45,z=16,y=height(x,z),C=region?stone:theme===8?0xb97453:0x678867;
     let h=theme===8?8.2:10.4;
     land.box(x,y+.38,z,3.21,1.73,3.16,stone);
     land.box(x,y+1.44,z,2.43,.44,2.46,teal);
@@ -661,21 +1018,21 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
     land.pole(x,y+1.64+h,z,1.46,.4,1.4,gold,4);
     land.pole(x,y+2+h,z,1.44,2,.04,C,4);
     collide(x,z,1.54,h+4);
-    if(theme===8){
-      jewel(x,y+3.74+h,z,2.86,0xffcb29);
+    if(theme===8||frost||ember||mesa){
+      jewel(x,y+3.74+h,z,2.86,region?crystal:0xffcb29);
       for(let i=0;i<4;i++)land.pole(x,y+2.29+i*2,z,1.6-.13*i,.28,1.58-.13*i,teal,4)
     }else{
       for(let i=0;i<3;i++)land.pole(x,y+2.74+i*2.5,z,1.68-.14*i,.31,1.69-.14*i,teal,4)
     }
    }
-   if(theme===13){
+   if(theme===13||delta){
     land.box(0,y+10.11,16,14.74,2.24,2.1,0x739674);
     land.box(0,y+9.16,16,15.28,.58,2.58,0x527556);
     land.box(0,y+11.62,16,16.12,.96,2.38,0x407651);
     for(let j=0;j<14;j++)bush(range(-7,7),y+12.07,16,range(.82,1.64),true)
    }
   }
-  land.pole(0,y+11,0,2.51,3.11,.26,teal,7);jewel(0,y+13,0,3,0xffbb29);
+  land.pole(0,y+11,0,2.51,3.11,.26,teal,7);jewel(0,y+13,0,3,region?crystal:0xffbb29);
  }
  land.style=0;
  if(cave){
@@ -686,7 +1043,7 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
     const x=s*8;
     rock(land,x,y-.58,z,4.38,range(10,15),4.4,pick(basalt),true);
     collide(x,z,4.3,11);
-    for(let j=0;j<2;j++)jewel(s*range(3.43,4.35),height(s*4,z)-.35,z+range(-1.5,1.5),range(.8,2.3),pick(theme===7?[0xff6224,0xffac20,0xff5038]:theme===14?[0xbee8ff,0xa361ff,0x6974ff]:[0x21f4db,0x0ccbf6,0xc267ff]));
+    for(let j=0;j<2;j++)jewel(s*range(3.43,4.35),height(s*4,z)-.35,z+range(-1.5,1.5),range(.8,2.3),pick(region?[crystal,mix(crystal,0xffffee,.28),tint(crystal,.73)]:theme===7?[0xff6224,0xffac20,0xff5038]:theme===14?[0xbee8ff,0xa361ff,0x6974ff]:[0x21f4db,0x0ccbf6,0xc267ff]));
     const sx=s*range(1,4.1);
     land.pole(sx,y+8,z,.41,-range(1.48,2.85),.03,0x534969,5);
    }
@@ -694,6 +1051,33 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
    if(i!==0&&i!==6)rock(land,range(-3,3),y+11,z,5.25,range(3.75,8.56),3.12,pick(basalt),true);
   }
 
+  // Mineral veins transition into fans of translucent shards. Matching
+  // colour on the ground and the stalactite roots carries bounced light.
+  const vein=region?crystal:theme===7?0xf77629:theme===14?0x9a8bff:0x18e1de;
+  for(let v of [-1,1])for(let n=0;n<8;n++){
+    let x=rand(2.94,3.66)*v,z=rand(-1,1)+(n-3.5)*3.31,y1=height(x,z)-.23;
+    const bg=[0x554569,0x323762,0x443957][n%3];
+    for(let j=0;j<6;j++){
+     let h=rand(.3,1.26),w=h*rand(.12,.225),lean=rand(-.77,.67),shift=rand(-.51,.7),
+      bx=x+rand(-.51,.43),bz=z+rand(-.32,.42),
+      a=ring(bx,y1,bz,w,w,5),b=ring(bx+lean*h*.8,y1+h*.83,bz+shift*h*.8,w*.89,w*.89,5),
+      t=[bx+lean*h,y1+h,bz+shift*h],colour=mix(vein,0xf1ffed,rand(.01,.38));
+     for(let i=0;i<5;i++){
+       const k=(i+1)%5;
+       lit.quad(a[i],a[k],b[k],b[i],tint(bg,.36),bg,tint(colour,i%2?.54:.91),tint(colour,i%2?.81:1));
+       lit.tri(b[i],b[k],t,colour,tint(colour,.72),0xf3ffff)
+     }
+    }
+    // Asymmetrical, mineral-encrusted ceiling sockets.
+    const bx=rand(1.05,3.8)*v,bz=z+rand(-.87,.74),h=rand(.96,2.42);
+    land.style=3;
+    land.pole(bx,y+8.77,bz,.71,-h,.028,bg,7);
+    for(let k=0;k<4;k++){
+      const tx=bx+rand(-.6,.6),tz=bz+rand(-.71,.69);
+      land.pole(tx,y+8.96,tz,.42,-rand(.74,h),.015,bg,6);
+    }
+    land.style=0;
+  }
   for(let i=0;i<76;i++){
     let x=pick([-1,1])*range(3.47,5.1),z=range(-12.4,12.4),y1=height(x,z);
     rock(fine,x,y1-.17,z,range(.27,.98),range(.23,1.13),range(.45,1.26),pick(basalt));
@@ -882,6 +1266,83 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
    for(let s of [-1,1])pole(lampX+s*.15,.248,.021,top-1.52,top-1.08,ink,5,fine);
    flag(x+1.83,top+.87,z-3.65,1.37,accent);
  }
+ if(region){
+   // Distinct landmarks for each island. Reserve the complete central
+   // passage and a broad view from the climbable platform.
+   if(!port){
+     for(let s of [-1,1]){
+       let x=s*r*.54,z=r*(s*.091-.04),big=kind==='wild';
+       if(frost){
+        const h=big?(s<0?34:27):21;
+        for(let i=0;i<6;i++){
+         let dx=x+rand(-4.3,4.3),dz=z+rand(-8,8),u=i===0?h:rand(.36,.86)*h;
+         iceSpear(dx,dz,i?rand(1.33,3.54):4.77,u)
+        }
+       }else if(ember){
+        let size=r*(big?.24:.158);
+        basaltFan(x,z,size,s<0?34:22,big)
+       }else if(delta){
+        mangrove(x,z,big?20:14,true);
+       }else{
+        let size=big?r*.156:6.72;
+        hoodoo(x,z,size,big?rand(22,32):rand(14,21),-s);
+        if(big)hoodoo(x+s*4,z-r*.18,size*.53,rand(14,21),s)
+       }
+     }
+     if(theme===17){
+      for(let s of [-1,1]){
+       iceSpear(s*11,-10,3.21,17.74);
+       iceSpear(s*14,-12,2.52,22.94);
+      }
+      const frostBridge=(u,v)=>[u,13.43+u*u*.013+v,-10+sin(u*.34)];
+      for(let j=-12;j<12;j++){
+       const q=(x,y,z)=>{let p=frostBridge(x,y);p[2]+=z;return p};
+       land.quad(q(j,0,1.77),q(j,1.44,1.77),q(j+1,1.44,1.77),q(j+1,0,1.77),0x6bbbe7,0xf2ffff,0xeaffff,0xa4ebff);
+       land.quad(q(j,0,-1.77),q(j,1.44,-1.77),q(j+1,1.44,-1.77),q(j+1,0,-1.77),0x83aacc,0xbdffff,0xc0ffff,0x729de3);
+       land.quad(q(j,1.44,1.77),q(j,1.44,-1.77),q(j+1,1.44,-1.77),q(j+1,1.44,1.77),0xe2faff);
+       land.quad(q(j,0,1.77),q(j,0,-1.77),q(j+1,0,-1.77),q(j+1,0,1.77),0x5883b1);
+       land.pole(...q(j,.17,1.3),.38,-rand(.7,3.23),.022,0x9de6ff,5);
+      }
+     }
+     if(theme===28||theme===31){
+      // A weathered sandstone arch in the east.
+      const z=theme===31?-6:6,span=theme===31?18:12;
+      for(let s of [-1,1])hoodoo(span*s,z,span*.37,15,-s);
+      let prev=null;land.style=15;
+      for(let j=-10;j<=10;j++){
+        const t=j/10,x=span*t,y=14+6*(1-t*t),w=rand(1.9,2.9),v=rand(.77,1.36),h=1.5+t*t*1.63;
+        let section=[[x,y+h*v,z-w],[x,y+h*v,z+w],[x,y-h,z+w*.87],[x,y-h,z-w*.9]];
+        if(prev){
+          land.quad(prev[0],section[0],section[1],prev[1],0xffb069);
+          land.quad(prev[1],section[1],section[2],prev[2],0xd56c41,0xe2793f,0x99392a,0x97392a);
+          land.quad(prev[2],section[2],section[3],prev[3],0x773330);
+          land.quad(prev[3],section[3],section[0],prev[0],0x973424,0x943124,0xd55938,0xce5834)
+        }
+        prev=section
+      }
+     }
+   }
+   land.style=0;
+   for(let j=0;j<(port?48:71);j++){
+     let a=rand(0,tau),d=rand(.54,.91)*r,x=cos(a)*d,z=sin(a)*d,w=rand(.69,2.2);
+     if(Math.abs(x)<w+5.23||used(x,z,w+1.66)||height(x,z)<.57||(port&&Math.abs(x)<16))continue;
+     if(frost)iceSpear(x,z,w,rand(2,7));
+     else if(ember){
+       const y=height(x,z)-.35,h=rand(2.6,6.93);
+       for(let n=0;n<6;n++){
+        const p=local(x,y,z,n*1.047),u=p(0,0,w*.71);
+        const length=h*rand(.52,1);
+        land.pole(...u,w*.41,length,w*.43,basalt[n%4],6);
+        if(n%2===0)lit.pole(u[0],u[1]+length,u[2],w*.37,.046,w*.37,0xf14519,6);
+       }
+       land.pole(x,y,z,w*.47,h*1.22,w*.47,basalt[2],6);
+       fillGround(x,z,w*1.8,w*1.8,.8);collide(x,z,w*1.04,h)
+     }else if(delta){
+       if(j%2)mangrove(x,z,rand(6.6,10.57));
+       else palm(x,z,6);
+     }else hoodoo(x,z,w,rand(2.17,6.01))
+   }
+ }
  // Crags break the silhouette above the beach. Keep a continuous sandy aisle.
  const side=pick([-1,1]);
  if(start){
@@ -934,8 +1395,8 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
   if(Math.abs(x)<2.57||d>r*.764||(start&&z<-20))continue;
   let y=height(x,z);
   for(let k=0;k<6;k++){
-   let b=x+range(-.38,.38),v=z+range(-.37,.37),h=range(.12,.49),c=pick([0xadd64a,0xe3da4f,0x90b731]);
-   fine.tri([b-.041,y-.09,v],[b+.045,y-.09,v+.04],[b+range(-.19,.25),y+h,v+.12,.041],0x667b21,0x719131,c)
+   let b=x+range(-.38,.38),v=z+range(-.37,.37),h=range(.12,.49),c=pick(region?caps:[0xadd64a,0xe3da4f,0x90b731]);
+   fine.tri([b-.041,y-.09,v],[b+.045,y-.09,v+.04],[b+range(-.19,.25),y+h,v+.12,.041],region?tint(c,.31):0x667b21,region?tint(c,.48):0x719131,c)
   }
  }
  for(let j=0;j<(start?774:420);j++){
@@ -968,7 +1429,7 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
   let base=tint(c,1-occlusion[u]);
   if(cave){
     const glow=Math.exp(-((Math.abs(x)-3.11)**2)*.62);
-    base=mix(base,mix(0x473a5f,theme===7?0xc76536:theme===14?0x6f6bb0:0x528698,glow),indoor(x,z)*.98)
+    base=mix(base,mix(0x473a5f,region?crystal:theme===7?0xc76536:theme===14?0x6f6bb0:0x528698,glow),indoor(x,z)*.98)
   }else if(temple)base=mix(base,0x8e7152,indoor(x,z)*.82);
   else if(port&&Math.abs(z)<r*.7)base=mix(base,0x91644c,smooth(5.1,3.8,Math.abs(x))*.8);
   return base;
@@ -991,6 +1452,7 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
      const pt=(a,b)=>[a,height(a,b)+range(.023,.037),b];
      let a=pt(x+edge,z+.011),b=pt(x+w-.022,z+edge),d=pt(x+.012,v-edge),e=pt(x+w-edge,v-.023);
      if(random()>.054||Math.abs(x)<2.4){
+      if(region)c=mix(c,frost?0x92aec8:ember?0x503749:delta?0x839651:0xba6637,.65);
       pavement.quad(a,d,e,b,tint(c,.95),tint(c,1.11),c,c);
       pavement.tri(a,d,pt(x+.078,z+.072),tint(c,1.23))
      }
@@ -1009,14 +1471,21 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
  }
  // Low resolution scenery remains visible from the open sea.
  const far=new Batch;
- for(let j=0;j<7;j++){
-  let t=j/7;
-  const loop=t=>Array.from({length:32},(_,i)=>{
-   const a=tau*i/32,u=cos(a),v=sin(a),radius1=radius(u*r,v*r)*(t*1.08+.004);
-   const x=u*radius1,z=v*radius1;return [x,height(x,z),z]
-  });
-  const a=loop(t),b=loop(t+1/7);
-  far.skin(a,b,t<.63?0x85bb40:0xf6c783);
+ const segs=36,loops=9;
+ const loop=t=>Array.from({length:segs},(_,i)=>{
+   const a=tau*i/segs,co=cos(a),si=sin(a),radius1=radius(co*r,si*r)*(t*1.06+.001);
+   const x=co*radius1,z=si*radius1,yp=height(x,z),u=Math.round((x+L)/dx)*(n+1)+Math.round((z+L)/dx);
+   return [[x,yp,z],colors[u]||lightStone]
+ });
+ let prev=loop(0);
+ for(let j=1;j<=loops;j++){
+   const next=loop(j/loops);
+   for(let i=0;i<segs;i++){
+     let k=(i+1)%segs;
+     const a=prev[i],b=next[i],c=next[k],d=prev[k];
+     far.quad(a[0],b[0],c[0],d[0],a[1],b[1],c[1],d[1]);
+   }
+   prev=next
  }
  // Keep the main skyline at a distance while hiding leaf litter and house trim.
  
@@ -1028,8 +1497,10 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
    fillGround(x,z,1.48,1.06,.54);fillGround(x,z,.98,.69,.76)
  }
  const landscape=land.mesh(),main=ground.mesh(surfaceMaterial(groundTex,extent),false),detail=fine.mesh(),coarse=far.mesh(mat,false),lod=new T.LOD;
- const near=new T.Group,low=new T.Group;near.add(main,detail);if(pavement.p.length)near.add(pavement.mesh(mat,false));low.add(coarse,distantTrees.mesh(mat,false));
- lod.addLevel(near,0);lod.addLevel(low,port?132:109,.13);
+ const near=new T.Group,low=new T.Group;near.add(main,detail);
+ if(pavement.p.length)near.add(pavement.mesh(mat,false));
+ low.add(coarse);if(distantTrees.p.length)low.add(distantTrees.mesh(mat,false));
+ lod.addLevel(near,0);lod.addLevel(low,Math.max(port?132:109,2.25*r),.08);
  group.add(landscape,lod);group.userData.detail=detail;
  if(lit.p.length)group.add(lit.mesh(glow,false));
  function walkHeight(x,z){

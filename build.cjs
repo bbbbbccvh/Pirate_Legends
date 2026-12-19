@@ -5,5 +5,5 @@ const css=fonts.map(([font,w])=>"@font-face{font-family:"+font+";font-weight:"+w
 const game=es.buildSync({entryPoints:["main.js"],write:false,bundle:true,minify:true,legalComments:"none",target:'chrome106',define:{DEBUG:process.argv.includes('--dev')?'true':'false'}}).outputFiles[0].text
 const licenses=["node_modules/three/LICENSE",...new Set(fonts.map(([font])=>"node_modules/@fontsource/"+font+"/LICENSE"))].map(read).join('\n\n')
 let html=read("shell.html").replace('<head>','<head><link rel="icon" href="data:image/x-icon;base64,'+data('pirat.ico')+'">').replace("/*style*/",()=>css+read("game.css")).replace("{cover}",()=>data("title.png")).replace("/*script*/",()=>game).replace("{credits}",()=>licenses+"\n\nTitelbild · OpenAI Imagegen (integriert)\n"+read('bildauftrag.txt'))
-fs.writeFileSync(process.argv.includes('--dev')?'test.html':'../outputs/00 - SPIEL STARTEN - Pirate Legends.html',html)
+fs.writeFileSync(process.argv.includes('--dev')?'game.local.html':'index.html',html.replace(/\r\n/g,'\n'))
 

@@ -69,7 +69,7 @@ kbd{font:700 .88em alegreya-sans;display:inline-block;padding:.1em .45em .08em;m
 .split{display:grid;grid-template-columns:1fr 1fr;gap:1.55rem}
 .goldBtn{width:100%;margin-top:1em;font-size:1rem}
 .goldBtn:hover{color:#041922}
-#chart{display:block;margin:auto;max-height:61vh;max-width:100%;cursor:crosshair;box-shadow:0 4px 18px #0113}
+#chart{display:block;touch-action:none;width:100%;height:auto;object-fit:contain;margin:auto;max-height:61vh;max-width:100%;cursor:crosshair;box-shadow:0 4px 18px #0113}
 #hud{pointer-events:none;filter:drop-shadow(0 2px 3px #02101973)}
 #stats,#goal,#compass,#action,#toast,#boss,#rank,#coins,#inventoryKeys,#shortcuts,#marker,#poi{position:absolute}
 #stats{left:2.6vw;top:4.7vh;display:flex;align-items:center;gap:.36em}
@@ -118,4 +118,14 @@ pre{white-space:pre-wrap;font-size:12px;user-select:text}
 #menu .primary{padding-inline:1.7em}
 #goal{background:linear-gradient(90deg,transparent,#061923be 18%,#061923e8)}
 #marker b,#poi b{font-size:1.26rem}
+
+
+.mapLayout{display:grid;grid-template-columns:minmax(0,1fr) min(15rem,25vw);align-items:center;gap:1.55em}
+#chart{max-width:min(100%,81vh);max-height:none;aspect-ratio:1320/1060}
+.chartTools h3{margin-top:0}
+.chartTools .choice,.chartTools small{font-size:.91em;line-height:1.2}
+.scale{display:flex;align-items:center;justify-content:space-between;margin:.65em 0;gap:.45em}
+.scale button{background:#1b4952;border:1px solid var(--line);font-size:1.31em;width:2.4em}
+@media(max-width:850px){.mapLayout{grid-template-columns:1fr}.chartTools{max-width:85vw}.chartTools .choice{padding:.37em}#chart{max-width:min(100%,61vh)}}
+@media(max-width:1120px){#shortcuts,#inventoryKeys{gap:.65em;font-size:.81em}}
 

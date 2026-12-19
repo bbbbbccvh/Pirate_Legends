@@ -14,13 +14,29 @@ export const isles=[
 ['Haifischbucht',-190,175,38,'wild',1],
 ['Smaragdtor',-251,499,52,'temple',1],
 ['Sturmfels',472,493,38,'cave',2],
-['Mondriff',404,-504,32,'wild',2]
+['Mondriff',404,-504,32,'wild',2],
+['Nordlicht',-52,-799,62,'port',0],
+['Weißgrat',-390,-876,52,'wild',1],
+['Frostgewölbe',-756,-928,57,'cave',1],
+['Eisrufer',-931,-646,60,'temple',1],
+['Schwarzesse',-935,-313,66,'port',1],
+['Aschenzahn',-790,56,48,'wild',1],
+['Glutherz',-989,383,66,'temple',1],
+['Brandloch',-799,747,59,'cave',1],
+['Grünwasser',-423,945,55,'wild',0],
+['Wurzelhafen',42,891,67,'port',0],
+['Seidenbucht',409,813,57,'cave',0],
+['Schilfkrone',788,943,54,'temple',0],
+['Goldrücken',958,529,63,'wild',2],
+['Windaltar',838,80,68,'temple',2],
+['Rotsand',950,-401,60,'port',2],
+['Scherbenkap',746,-851,53,'wild',2]
 ].map(([name,x,z,r,kind,f],i)=>({name,x,z,r,kind,f,seed:117+i*139,i}))
 export const factions=['Freie Küste','Dornbund','Rote Flotte']
 export const beasts=[{x:-144,z:-435,name:'Orvo, der Tiefenkönig',hp:360},{x:284,z:402,name:'Syrra, die Jadewyrmin',hp:540}]
-export const ports=[1,4,10], ships=['Seeschwalbe','Abendrot','Kronenbrecher']
+export const ports=[1,4,10,16,20,25,30], ships=['Seeschwalbe','Abendrot','Kronenbrecher']
 export const ranks=['Schiffbrüchige','Freibeuter','Korsaren','Kapitäne','Seehelden','Legenden']
-export const milestones=[0,80,200,370,610,920]
+export const milestones=[0,80,200,370,610,920,1490,2140,2890,3650]
 export const arc=[
  ['Die letzte Fracht','Öffne die Truhe am Wrack.'],
  ['Ein ferner Hafen','Geh an Bord und suche Mira in Port Azura.'],
@@ -28,7 +44,21 @@ export const arc=[
  ['Das Sonnenauge','Hol das zweite Siegel aus den Sonnenstufen.'],
  ['Wenn die See erwacht','Besiege Orvo bei der versunkenen Krone.'],
  ['Heimkehr','Bring die geborgene Glocke zu Mira.'],
- ['Die vergessenen Meere','Finde alle Schätze und bezwinge Syrra.']
+ ['Ein falscher Stern','Sprich mit Solveig im Hafen Nordlicht.'],
+ ['Mann über Bord','Rette Jaro vom Floß westlich von Nordlicht.'],
+ ['Über den Wolken','Erklimme den Aussichtsturm auf Weißgrat.'],
+ ['Die Stimme des Eises','Öffne das Runenschloss im Frostgewölbe.'],
+ ['Der schwarze Kurier','Erbeute die Depesche der Nachtfeder.'],
+ ['Die Schmiedin','Bring die Depesche zu Enna in Schwarzesse.'],
+ ['Die Feuerstraße','Durchsegle die acht Tore der Feuerstraße.'],
+ ['Herz der Caldera','Entzünde die Esse von Glutherz.'],
+ ['Schuld der Mangroven','Suche Taví in Wurzelhafen.'],
+ ['Der grüne Schwur','Befreie die Strömung von Syrra.'],
+ ['Das Auge im Sand','Berge die Linse am Windaltar.'],
+ ['Wer den Wind kauft','Stelle Asha in Rotsand zur Rede.'],
+ ['Die letzte Blockade','Besiege die Flotte und sichere die Sternenkrone.'],
+ ['Was uns gehört','Kehre zu Mira zurück. Entscheide über die Krone.'],
+ ['Die vergessenen Meere','Entdecke alle Inseln, Schätze und Aussichtstürme.']
 ]
 export const base=()=>({version:3,x:0,z:-21,angle:0,boat:{x:10,z:-39,a:-.22,hp:130},aboard:false,hp:100,gold:20,xp:0,fruit:3,wood:4,pearls:0,chapter:0,loot:[],won:[],kills:[],crew:[],skill:[0,0,0],tier:0,sail:0,coat:0,skin:0,hair:0,hat:0,sword:0,gun:0,hull:0,sunk:0,boarded:0,visit:[0],clock:8.45,weather:0,weatherTime:140,mark:null,job:0,delivery:0,chart:0})
 export const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z), az=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),clamp=(n,a=0,b=1)=>Math.max(a,Math.min(n,b)),lerp=(a,b,t)=>a+(b-a)*t,smooth=(a,b,v)=>{let x=clamp((v-a)/(b-a));return x*x*(3-2*x)}

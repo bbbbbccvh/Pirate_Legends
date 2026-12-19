@@ -5,7 +5,7 @@ try{
 let page=await browser.newPage({viewport:{width:1280,height:720}})
 page.on("pageerror",e=>console.log("error",e))
 page.on("console",m=>console.log(m.type(),m.text().slice(0,2000)))
-await page.goto(url.pathToFileURL('test.html').href)
+await page.goto(url.pathToFileURL('game.local.html').href)
 await page.click('[data-a=new]')
 await page.waitForSelector('#film:visible',{timeout:30000})
 await page.keyboard.press('Space')
@@ -31,7 +31,7 @@ await page.evaluate(()=>{
   K.clear();if(count>1100||g.mode!=='play'){report('stuck: '+p.x+' / '+p.z);throw Error('time limit or died '+g.mode)}
  }
  function use(msg){report(msg);let i=g.interaction();if(!i)throw Error('missing '+msg);i.run();if(g.mode==='pause')g.close();tick(6)}
- function takeBoat(){go(s.boat,7);use('board ship');if(!s.aboard)throw Error('not aboard')}
+ function takeBoat(){go(s.boat,9.3);use('board ship');if(!s.aboard)throw Error('not aboard')}
  function port(){go(I[1],65,true);use('port');go(g.actors.npcs[0],2.7);use('mira')}
  function loot(i){
   go(I[i],I[i].r+11,true);use('land');

@@ -5,10 +5,34 @@ const {sin,cos,PI,abs,max,min}=Math, TAU=2*PI
 const grad=new T.DataTexture(new Uint8Array([5,12,17,28,63,115,192,255]),8,1,T.RedFormat)
 grad.needsUpdate=true
 const mat=new T.MeshToonMaterial({vertexColors:true,gradientMap:grad,side:T.DoubleSide})
+// Fine strokes stay attached to each articulated part. Fading them in the
+// distance avoids crawl. Metal catches a much smaller glint than fabric.
+mat.onBeforeCompile=shader=>{
+  shader.vertexShader='varying vec3 vPaint; attribute float metal; varying float vMetal;\n'+shader.vertexShader
+    .replace('#include <begin_vertex>','#include <begin_vertex>\nvPaint=position;vMetal=metal;')
+  shader.fragmentShader='varying vec3 vPaint; varying float vMetal;\n'+shader.fragmentShader
+    .replace('#include <opaque_fragment>',[
+      'vec3 vEye=normalize(vViewPosition);',
+      'float edge=max(dot(normal,vEye),0.);',
+      'float side=smoothstep(.22,.62,edge);',
+      'float detail=1.-smoothstep(3.,10.,length(vViewPosition));',
+      'vec3 st=vPaint*vec3(127.,183.,119.);',
+      'float stroke=sin(st.x+st.y*.26+st.z*.9+sin(st.y*.17)*1.6);',
+      'float fleck=sin(st.x*.25+st.y+st.z*.4);',
+      'outgoingLight*=1.+detail*(stroke*.034+fleck*.021);',
+      'float glint=dot(normal,normalize(vEye+vec3(-.57,.79,.07)));',
+      'vec3 sheen=mix(vec3(.44,.67,1.),vec3(1.,.94,.72),smoothstep(-.4,.65,normal.y));',
+      'float rim=(1.-side)*smoothstep(.06,.32,edge)*smoothstep(-.2,.65,normal.y);',
+      'outgoingLight+=sheen*(rim*(.061+.19*vMetal)+vMetal*(.48*smoothstep(.96,.995,glint)+.1*smoothstep(.72,.93,glint)));',
+      'outgoingLight=mix(outgoingLight*.37+vec3(.008,.003,.009),outgoingLight,smoothstep(.035,.23,edge));',
+      '#include <opaque_fragment>'
+    ].join('\n'))
+}
+const metals=new Set([0xffc64a,0xcd7b31,0x33cbd1,0x22bdb5,0xf9fff3,0x94c4d2,0xa5eef0])
 const shades=new Map()
 function joint(p,x=0,y=0,z=0){
   const g=new T.Group(); g.position.set(x,y,z); p.add(g)
-  g.data={p:[],c:[],i:[]}
+  g.data={p:[],c:[],i:[],m:[]}
   return g
 }
 function finish(g){
@@ -18,19 +42,40 @@ function finish(g){
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(data.p,3))
   geo.setAttribute('color',new T.Float32BufferAttribute(data.c,3))
+  geo.setAttribute('metal',new T.Float32BufferAttribute(data.m,1))
+  if(g.drape){
+    // Linear combinations of two precomputed bend shapes. The seams,
+    // gold trim and stitches travel with the cloth instead of separating.
+    const tip=new Float32Array(data.p.length), wave=new Float32Array(tip.length)
+    const {size,amount,phase}=g.drape
+    for(let i=0;i<tip.length;i+=3){
+      const x=data.p[i],y=data.p[i+1],z=data.p[i+2]
+      const f=min(1,max(0,-y/size)),k=f*f*amount
+      tip[i]=k*sin(f*3.1+phase)
+      tip[i+1]=k*(.37+z)
+      tip[i+2]=k*cos(f*3.1+phase)
+      wave[i]=k*cos(f*3.1+phase)
+      wave[i+1]=k*(.33+.46*sin(x*9))
+      wave[i+2]=-k*sin(f*3.1+phase)
+    }
+    geo.morphTargetsRelative=true
+    geo.morphAttributes.position=[new T.BufferAttribute(tip,3),new T.BufferAttribute(wave,3)]
+  }
   geo.setIndex(data.i); geo.computeVertexNormals()
   const mesh=new T.Mesh(geo,mat)
+  if(g.drape)g.drape.weights=mesh.morphTargetInfluences
+  if(g.name==='Aurum')g.steelMesh=mesh
   mesh.castShadow=data.i.length>400; mesh.receiveShadow=false
   g.add(mesh)
   delete g.data
 }
 function grid(g,color,w,h,point,ring=false){
   if(!shades.has(color))shades.set(color,new T.Color(color))
-  const {r,g:green,b}=shades.get(color),{p,c,i}=g.data
+  const {r,g:green,b}=shades.get(color),{p,c,i,m}=g.data,polish=metals.has(color)?1:0
   const start=p.length/3, n=ring?w:w+1
   for(let v=0;v<=h;v++)for(let u=0;u<n;u++){
     const [x,y,z,shade=1]=point(u/w,v/h,v,u)
-    p.push(x,y,z); c.push(shade*r,shade*green,shade*b)
+    m.push(polish); p.push(x,y,z); c.push(shade*r,shade*green,shade*b)
     if(v===h||u===w)continue
     let a=start+v*n+u,j=(u+1===n?a+1-n:a+1)
     i.push(a,j,j+n,a,j+n,a+n)
@@ -89,6 +134,7 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     rib=coat===1?0x0b6a7c:0x852339
   const hero=new T.Group(),root=joint(hero),spine=joint(root),head=joint(spine,0,.59,-.017)
   const mane=joint(head,0,.153,.143)
+  mane.drape={size:.33,amount:.041,phase:.42}
   const tails=[],arms=[],legs=[]
   const hip=.887
   const W=broad?1.13:female?.94:1
@@ -99,6 +145,7 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     let x=s*.112*W
     const thigh=joint(root,x,-.002,0),shin=joint(thigh,0,-.387,0)
     const foot=joint(shin,0,-.353,0)
+    thigh.name='Thigh '+s;shin.name='Shin '+s;foot.name='Boot '+s
     legs.push({thigh,shin,foot,s})
     loft(thigh,0x332e42,[[-.457,0],[-.385,.081,.094],[-.25,.094,.1,.015],[-.204,.105,.115,.014],[-.19,.114,.117,.01],[-.154,.104,.116],[-.063,.118,.141],[.032,.121,.133],[.085,.06]])
     pipe(thigh,0x66505b,.007,[[s*.116,.015,0],[s*.105,-.18,.025],[s*.092,-.243,.021],[s*.078,-.374,.012]],4)
@@ -110,6 +157,15 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     stripe(shin,copper,-.14,.118,.132,.019)
     stripe(shin,leather,-.294,.088,.099,.042)
     gem(shin,gold,s*.082,-.293,-.032,.014,.026,.025,4)
+    stripe(shin,brass,-.043,.114,.117,.013)
+    pipe(shin,leather,.007,[[s*.069,-.322,.045],[s*.079,-.235,.059],[s*.086,-.175,.055]],4)
+    for(let j=0;j<3;j++){
+      const y=-.336+j*.034
+      pipe(shin,copper,.007,[[-.033,y,-.086],[.033,y+.026,-.086]],4)
+      pipe(shin,leather,.007,[[.033,y,-.089],[-.033,y+.026,-.089]],4)
+    }
+    stripe(foot,copper,-.106,.097,.171,.012,-.068)
+    pipe(foot,copper,.006,[[-.07,-.066,-.166],[-.051,-.04,-.168],[0,-.024,-.168],[.051,-.04,-.168],[.07,-.066,-.166]],4)
   }
   // White linen and open justaucorps.
   loft(spine,sea,[[-.05,.249,.152],[.02,.245,.16],[.159,.202,.133],[.267,.224,.151],[.389,.268,.17,-.007],[.476,.27,.15],[.537,.193,.112],[.548,0]],14)
@@ -141,7 +197,19 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     // Back vents and embroidery
     pipe(spine,trim,.008,[[s*.115,.117,.125],[s*.16,.352,.137],[s*.203,.471,.106]],4)
   }
-  star(spine,0,.39,.166,.11,gold)
+  // Embroidered eight-point rose and a brass compass on the back of the coat.
+  const hoop=(g,c,x,y,z,r,wire)=>{
+    pipe(g,c,wire,Array.from({length:21},(_,i)=>[x+r*cos(i*PI*.1),y+r*sin(i*PI*.1),z]),4)
+  }
+  hoop(spine,brass,-.073,.393,.156,.085,.007)
+  star(spine,-.073,.393,.163,.119,gold)
+  gem(spine,0x33cbd1,-.073,.393,.182,.026,.026,.013)
+  for(const s of [-1,1]){
+    for(let j=0;j<4;j++){
+      const y=.188+j*.037
+      pipe(spine,trim,.006,[[s*.153,y,.109],[s*.183,y+.011,.091],[s*.205,y+.029,.062]],4)
+    }
+  }
   // Diagonal leather strap wrapped around shoulder and rib cage.
   for(const s of [-1,1]){
     const pts=[[-.185,.1,.091],[-.103,.196,.133],[0,.292,.179],[.096,.386,.168],[.203,.483,.121],[.219,.512,.073],[.221,.524,0]]
@@ -149,7 +217,14 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     const A=side(-.027),B=side(.027)
     panel(spine,leather,A.map((p,i)=>[p,B[i]]))
     pipe(spine,copper,.006,A,4); pipe(spine,dark,.007,B,4)
-    if(s===1)gem(spine,brass,.077,.366,.18,.035,.038,.016,5)
+    for(let j=0;j<6;j++){
+      const x=-.076+j*.042,y=.217+j*.043,z=(.167+.019*sin(j*.64))*(s<0?-1:1)
+      pipe(spine,brass,.0035,[[x,y,z],[x+.014,y+.014,z]],4)
+    }
+    if(s===1){
+      gem(spine,brass,.077,.366,.18,.035,.038,.016,5)
+      gem(spine,gold,.077,.366,.191,.021,.022,.009,5)
+    }
     else {
       gem(spine,gold,.096,.391,-.198,.045,.045,.013,6)
       gem(spine,0x22bdb5,.096,.391,-.21,.026,.027,.008,6)
@@ -170,21 +245,30 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
   // Weighted half skirts, with brass piping and split tips.
   for(const s of [-1,1]){
     const skirt=joint(root,s*.098,.022,.049)
+    skirt.drape={size:.56,amount:.062,phase:s*.68}
     tails.push({skirt,s})
     const cut=(u,v)=>{
-      const x=sin(u*2.35),z=cos(u*2.35)
-      return [s*((.251+.116*v)*x-.097+.034*v+.106*v*(1-u)), -v*(.584-.223*u+.025*cos(u*21)), (.122+.119*v)*z+.17*v*v,.84+.1*cos(18*u)+.29*v]
+      const x=sin(u*2.35),z=cos(u*2.35),pleat=.015*cos(19*u+.61*v)*v
+      return [s*((.251+.119*v+pleat)*x-.097+.032*v+.065*v*(1-u)), -v*(.584-.223*u+.025*cos(u*21)), (.131+.115*v+pleat)*z+.124*v*v,.67+.26*cos(19*u)+.41*v]
     }
-    grid(skirt,sea,14,6,cut)
-    grid(skirt,brass,14,1,(u,v)=>{let [x,y,z]=cut(u,.921+.04*v);return [x+.005*s,y,z+.004]})
+    grid(skirt,sea,24,8,cut)
+    grid(skirt,brass,24,1,(u,v)=>{let [x,y,z]=cut(u,.921+.04*v);return [x+.005*s,y,z+.004]})
     for(const u of [0,1])pipe(skirt,u?gold:brass,.009,Array.from({length:7},(_,i)=>cut(u,i/6).slice(0,3)),4)
     gem(skirt,gold,...cut(.152,.827).slice(0,3),.019,.038,.011,4)
+    grid(skirt,trim,24,1,(u,v)=>{let [x,y,z]=cut(u,.855+.014*v);return [x+.006*s,y,z+.004]})
+    for(let n=0;n<5;n++){
+      const u=.063+n*.148
+      let [x,y,z]=cut(u,.91)
+      gem(skirt,brass,x+s*.004,y,z+.007,.012,.02,.009,4)
+    }
+    const edge=Array.from({length:7},(_,i)=>cut(.035+.045*sin(i*.57),i/7).slice(0,3))
+    pipe(skirt,trim,.006,edge.map(([x,y,z])=>[x,y,z+.006]),4)
     if(s===-1){
       for(const q of [-1,1]){
         const end=-.42+.103*q
         panel(skirt,scarf,[
-          [[-.301+.083*q,end-.049,.396],[-.218+.083*q,end,.385]],
-          [[-.256+.046*q,-.259,.294],[-.181+.046*q,-.237,.28]],
+          [[-.301+.083*q,end-.049, .354],[-.218+.083*q,end,.362]],
+          [[-.256+.046*q,-.259,.251],[-.181+.046*q,-.237,.24]],
           [[-.211+.013*q,-.109,.159],[-.142+.013*q,-.079,.138]],
           [[-.174,.078,-.012],[-.128,.078,-.011]]
         ])
@@ -193,6 +277,7 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
   }
   for(const s of [-1,1]){
     const arm=joint(spine,s*.266,.45,0),elbow=joint(arm,0,-.294,0)
+    arm.name='Shoulder '+s;elbow.name='Forearm '+s
     arms.push({s,arm,elbow})
     loft(arm,sea,[[-.355,0],[-.31,.091,.096],[-.243,.091,.095],[-.228,.106,.106],[-.18,.094,.098],[-.089,.115,.117],[-.021,.116,.12],[.058,.095,.094],[.087,.041,.046],[.088,0]])
     stripe(arm,shade,-.21,.109,.105,.032)
@@ -214,20 +299,35 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     stripe(elbow,brass,-.192,.089,.095,.024)
     stripe(elbow,gold,-.098,.108,.114,.012)
     stripe(elbow,paper,-.237,.078,.081,.047)
+    for(let j=0;j<3;j++)gem(elbow,brass,s*.092,-.139,(j-1)*.032,.009,.009,.009,5)
     gem(elbow,dark,0,-.306,-.011,.071,.096,.078)
     gem(elbow,leather,-s*.038,-.293,-.066,.038,.066,.044)
     for(let i=0;i<3;i++)gem(elbow,leather,s*.032,-.328,-.05+i*.039,.049,.052,.023,6)
   }
   // Cutlass in the right hand, hilt at the grip. The curve has a bevel on both faces.
-  const sword=joint(arms[1].elbow,0,-.316,-.015)
+  const sword=joint(root)
+  sword.name='Aurum'
   pipe(sword,dark,.029,[[0,0,-.16],[0,0,.136]],8)
   gem(sword,gold,0,0,.13,.037,.036,.042,6)
   gem(sword,brass,0,0,-.133,.096,.097,.036,10)
   pipe(sword,gold,.018,[[0,0,.121],[.071,-.079,.096],[.078,-.111,-.024],[.067,-.082,-.113],[0,0,-.131],[0,.095,-.162],[0,.11,-.205]],6)
   const blade=[[-.14,0,.044],[-.201,0,.05],[-.236,.004,.046],[-.619,.026,.051],[-.774,.053,.058],[-.861,.096,.048],[-.924,.162,0]]
+  const bladeStart=sword.data.p.length/3
   for(const s of [-1,1])for(const q of [-1,1]){
     panel(sword,q<0?0xf9fff3:0x94c4d2,blade.map(([z,y,w])=>[[s*.017,y-w*.28,z],[0,y+q*w,z]]))
   }
+  const inlay=sword.data.p.length/3
+  for(const s of [-1,1]){
+    const x=s*.019
+    pipe(sword,brass,.005,[[x,.007,-.17],[x,.009,-.275],[x,.014,-.461],[x,.022,-.579,.002]],4)
+    for(let j=0;j<3;j++){
+      const y=.012+.003*j,z=-.224-.094*j
+      panel(sword,gold,[[[x,y,z-.033],[x,y,z-.033]],[[x,y-.017,z],[x,y+.017,z]],[[x,y,z+.033],[x,y,z+.033]]])
+    }
+  }
+  gem(sword,0x22bdb5,.085,.003,-.132,.023,.034,.023)
+  gem(sword,0x22bdb5,-.085,.003,-.132,.023,.034,.023)
+  stripe(spine,shade,-.031,.235,.145,.024)
   // Sculpted jaw, bridge of the nose, cheekbones, brows and hair line.
   const jaw=female?.118:.144
   loft(head,tan,[
@@ -267,10 +367,18 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
       const k=female?1.17:1
       gem(eyes,dark,s*.078,.178,-.154,.06,.036*k,.023,9)
       gem(eyes,paper,s*.077,.175,-.159,.053,.029*k,.024,9)
-      gem(eyes,id===1?0x27696a:dark,s*.078,.173,-.179,.027,.03*k,.013,8)
-      gem(eyes,black,s*.076,.171,-.188,.017,.024,.009,7)
+      gem(eyes,id===1?0x27696a:id===0?0x307478:dark,s*.078,.173,-.179,.026,.029*k,.013,9)
+      gem(eyes,black,s*.076,.174,-.188,.016,.02,.009,8)
       gem(eyes,pearl,s*.079-.009,.187,-.196,.008,.009,.005,5)
-      const browY=hostile?.201:.211
+      gem(eyes,paper,s*.077+.01,.165,-.195,.003,.004,.004,4)
+      pipe(eyes,dark,.004,[[s*.041,.193,-.166],[s*.083,.206,-.164],[s*.123,.194,-.139],[s*.136,.195,-.128,0]],4)
+      if(!female){
+        for(let i=0;i<4;i++){
+          const x=.091+.012*i,y=.086+.007*sin(i*1.9)
+          gem(head,warm,s*x,y,.41*x-.198,.005,.006,.003,4)
+        }
+      }
+      const browY=hostile?.201:.215
       pipe(head,locks,.013,[[s*.018,browY,-.179,.01],[s*.062,.222,-.178,.018],[s*.111,.233,-.151,.017],[s*.146,.218,-.122,.003]],6)
       pipe(head,warm,.006,[[s*.082,.116,-.162],[s*.123,.124,-.135],[s*.134,.137,-.112,0]],4)
     }
@@ -283,14 +391,19 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
   }
   loft(head,locks,[[.065,.13,.115,.089],[.183,.186,.139,.07],[.303,.193,.18,.031],[.383,.151,.148,.014],[.411,0]],14)
   // Wind-driven ponytail and leather binding.
-  const length=female?.403:.237
+  const length=female?.398:.214
   for(let i=-2;i<=2;i++){
     const s=i*.047
-    pipe(mane,i%2?glint:locks,.053,[[s*.6,.066,.03],[s,-.035,.059],[s*1.1,-.114,.094,.049],[s*1.09,-length*.81,.095,.037],[s*1.44,-length+.079*sin(i*2),.124,0]],7)
+    pipe(mane,i%2?glint:locks,.053,[[s*.6,.066,.03],[s,-.035,.059],[s*1.1,-.114,.094,.049],[s*1.09,-length*.81,.095,.037],[s*1.44,-length+.048*sin(i*2),.124,0]],7)
+  }
+  for(let i=-1;i<=1;i++){
+    const x=i*.071
+    pipe(mane,glint,.012,[[x*.8,-.012,.12],[x*.75,-.088,.137],[x*.84,-length*.71,.144,.009],[x*1.29,-length-.014,.118,0]],5)
   }
   if(!hostile){
     stripe(mane,leather,-.027,.128,.071,.052,.059)
     stripe(mane,brass,-.004,.132,.076,.013,.06)
+    gem(mane,gold,0,-.026,.129,.026,.021,.012,6)
   }
   // Silk kerchief and loose ties.
   loft(head,scarf,[[.248,.205,.211,.005],[.259,.218,.221,.006],[.299,.212,.216,.009],[.349,.214,.214,.009],[.367,.197,.191,.013],[.417,.153,.149,.01],[.444,.059,.059,.01],[.447,0]],16)
@@ -299,7 +412,7 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
   if(hat===1)star(head,.008,.327,-.216,.06,gold)
   const plume=joint(head,-.222,.408,.051)
   if(hat!==1){
-    const brim=hat===2?shade:black
+    const brim=hat===2?shade:0x272235
     loft(head,brim,[[.306,.228,.226,.01],[.395,.235,.234,.014],[.496,.224,.217,.024],[.523,.174,.18,.024],[.538,0]],18)
     stripe(head,scarf,.362,.241,.237,.013,.014)
     // Swept turned-up felt with an embroidered hem.
@@ -316,12 +429,22 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
       pipe(head,color,r,seam,5)
     }
     const front=hat===2?-.274:-.259
+    for(const s of [-1,1]){
+      const r=hat===2?.33:.31
+      const verts=Array.from({length:6},(_,i)=>{let k=i*.027+.128;let [x,y,z]=hatShape(s*k,.64);return [x*1.02,y+.006*sin(i*PI*.4),z*1.045]})
+      pipe(head,brass,.005,verts,4)
+      for(let j=0;j<4;j++){
+        let [x,y,z]=hatShape(s*(.055+j*.048),.652)
+        gem(head,gold,x*1.018,y,z*1.036,.01,.012,.01,4)
+      }
+    }
     // Compass pin. Rear cockade remains visible in third person.
     gem(head,brass,0,.423,front,.07,.07,.023,10)
     star(head,0,.426,front-.027,.088,pearl)
     gem(head,0x33cbd1,0,.425,front-.039,.026,.026,.014,7)
-    gem(head,brass,0,.392,.306,.042,.044,.017,8)
-    star(head,0,.394,.326,.049,gold)
+    gem(head,brass,0,.389,.286,.054,.052,.017,8)
+    star(head,0,.39,.295,.065,gold)
+    gem(head,0x33cbd1,0,.39,.31,.017,.017,.013,8)
     gem(head,scarf,-.289,.424,.093,.055,.05,.054)
     // A cut vane with a curved quill, high contrast against sea and sky.
     const feather=(u,v)=>{
@@ -331,6 +454,12 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
       return [x-w*.77*notch,y-w*notch,z-.03*Math.sin(u*PI),.9+.45*u]
     }
     grid(plume,coat===1?pearl:0xff6146,2,20,feather)
+    grid(plume,coat===1?gold:0xffb53a,2,20,(u,v)=>{let [x,y,z]=feather(.23+u*.36,v);return [x,y,z-.003]})
+    for(let k=0;k<6;k++){
+      const start=.14+k*.119
+      const from=feather(.5,start),to=feather(.025,start+.085)
+      pipe(plume,coat===1?brass:0xffa745,.003,[[from[0],from[1],from[2]-.005],[to[0],to[1],to[2]-.004,.001]],4)
+    }
     pipe(plume,pearl,.005,Array.from({length:10},(_,i)=>feather(.5,i/9).slice(0,3)),4)
   }
   for(let i=0;i<2;i++){
@@ -342,86 +471,243 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
   const clamp=x=>max(0,min(1,x))
   const smooth=x=>clamp(x)**2*(3-2*clamp(x))
   const ease=(v,f=12)=>1-Math.exp(-max(.001,v)*f)
-  let gait=id*1.67,run=0,motion=0,wet=0,onRope=0,jump=0,steer=0,first=true
-  function animate(t=0,dt=.016,{speed=0,sprint=false,air=false,swim=false,climb=false,attack=0,dodge=0,hurt=0,lie=0,helm=false}={}){
-    const k=first?1:ease(dt,15), slow=first?1:ease(dt,8)
+  const {hypot,acos,sqrt,atan2}=Math
+  // IK scratch variables are per character so animation never allocates per joint.
+  const A=new T.Vector3(),B=new T.Vector3(),C=new T.Vector3(),D=new T.Vector3(),down=new T.Vector3(0,-1,0)
+  const Q=new T.Quaternion(),I=new T.Quaternion()
+  const colors=sword.steelMesh.geometry.attributes.color
+  const steel=new Float32Array(colors.array)
+  let metalTier=-1
+  function tintBlade(level){
+    if(level===metalTier)return
+    metalTier=level
+    const dye=level===1?[1,.565,.215]:level===2?[.238,.805,1.31]:[1,1,1]
+    for(let i=bladeStart;i<inlay;i++){
+      const m=i*3, width=steel[m]<.5?.71:1
+      colors.setXYZ(i,steel[m]*dye[0],steel[m+1]*dye[1],steel[m+2]*dye[2]*width)
+    }
+    colors.needsUpdate=true
+  }
+  // Wrist locked to a point on the moving wheel, ladder rung or curved stroke.
+  // Elbow pole is projected onto the plane normal to shoulder-to-wrist.
+  function grip({arm,elbow,s},x,y,z,weight,bend=.56){
+    if(weight<.001)return
+    A.set(x,y,z).sub(root.position).applyQuaternion(I.copy(root.quaternion).invert())
+    A.applyQuaternion(I.copy(spine.quaternion).invert())
+    A.x/=W; A.sub(arm.position)
+    const length=min(.605,max(.048,A.length()))
+    A.normalize()
+    B.set(s*bend,-1,.29)
+    B.addScaledVector(A,-A.dot(B)).normalize()
+    const along=(length*length+.294**2-.315**2)/(2*length)
+    B.multiplyScalar(sqrt(max(0,.294**2-along**2))).addScaledVector(A,along)
+    C.copy(A).multiplyScalar(length).sub(B).normalize()
+    Q.setFromUnitVectors(down,B.normalize())
+    C.applyQuaternion(I.copy(Q).invert())
+    arm.quaternion.slerp(Q,weight)
+    elbow.quaternion.slerp(Q.setFromUnitVectors(down,C),weight)
+  }
+  function drape(obj,amp,phase){
+    const w=obj.drape.weights
+    w[0]=amp*sin(phase);w[1]=amp*cos(phase)
+  }
+  // A stride contains one stance and one free swing per foot. While planted,
+  // the ankle retreats at exactly the movement speed. The pelvis tracks
+  // the maximum reachable distance so neither heel hangs above the ground.
+  let gait=id*.154,run=0,motion=0,wet=0,onRope=0,jump=0,steer=0,first=true,
+      paddle=id*.76,recoil=0,lean=0,back=1,ropes=0,stagger=0,rollDir=0,wear=0
+  const rung=7.6/21
+  let guarding=0
+  // Contact on a flat deck is evaluated in hero space, before ship tilt.
+  const rests=[]
+  root.traverse(o=>{if(o.isMesh&&o!==sword.steelMesh)rests.push(o)})
+  function floorPose(amount){
+    if(amount<=0)return
+    let bottom=10
+    function pose(g){
+      g.updateMatrix()
+      g.matrixWorld.multiplyMatrices(g===root?identity:g.parent.matrixWorld,g.matrix)
+      for(let child of g.children)pose(child)
+    }
+    pose(root)
+    for(let o of rests){
+      const mat=o.matrixWorld.elements,geo=o.geometry,xyz=geo.attributes.position.array
+      const mx=mat[1],my=mat[5],mz=mat[9],bias=mat[13]
+      for(let i=0;i<xyz.length;i+=3)bottom=min(bottom,xyz[i]*mx+xyz[i+1]*my+xyz[i+2]*mz+bias)
+    }
+    root.position.y-=(bottom+.016)*amount
+  }
+  const identity=new T.Matrix4(),fallDirection=new T.Euler()
+  function rungTarget(h,offset,sign){
+    const h0=(h+offset+.057)/rung,cycle=(h0-sign)/4
+    const f=cycle-Math.floor(cycle)
+    return (sign+4*(Math.floor(cycle)+smooth((f-.25)*2)))*rung-.057-h
+  }
+  function animate(t=0,dt=.016,{speed=0,sprint=false,air=false,swim=false,climb=false,attack=0,dodge=0,hurt=0,lie=0,helm=false,
+    velocityY=0,moveX=0,moveZ=1,dodgeAngle=0,landing=0,shipScale=1,sword:level=0,rungY=null,combo=0,block=0,defeat=0}={}){
+    const k=first?1:ease(dt,22),slow=first?1:ease(dt,12),blend=first?1:ease(dt,17)
+    tintBlade(level)
+    const fallen=clamp(defeat),shock=sin(PI*clamp(fallen/.292)),kneel=smooth((fallen-.09)/.264),collapse=smooth((fallen-.27)/.39)
+    const still=smooth((fallen-.61)/.36),rebound=sin(PI*clamp((fallen-.657)/.25))
+    if(fallen){
+      t=mix(t,1.56,still)
+      speed=0;air=false;attack=0;dodge=0;block=0
+      if(still===1)motion=0
+    }
+    guarding=mix(guarding,clamp(block),blend)
+    const guard=guarding*(1-max(fallen,clamp(attack*9),jump,wet,onRope,steer))
+    const reverse=combo===1,high=combo===2
     motion=mix(motion,clamp(speed),k)
     run=mix(run,Number(sprint),slow)
-    jump=mix(jump,Number(air),k)
+    jump=mix(jump,Number(air),blend)
     wet=mix(wet,Number(swim),slow)
-    steer=mix(steer,Number(helm),k)
-    onRope=mix(onRope,Number(climb),k)
-    const walk=min(1,motion/.63)*(1-wet)*(1-onRope)*(1-jump)*(1-steer)
-    gait+=dt*((3.87+8.97*motion)*(1-.49*wet-.33*onRope))*min(1,.2+1.46*motion)
-    const stride=sin(gait),plant=cos(gait),idle=sin(t*2.7+id),wind=sin(t*4.77+id)+.36*cos(t*11.45)
-    const cut=smooth(attack/.22)*(1-smooth((attack-.59)/.41))
-    const arc=smooth((attack-.21)/.47)
-    const roll=sin(PI*clamp(dodge)),tuck=smooth(roll/.79)
-    const lay=clamp(lie),hit=clamp(hurt),rise=sin(lay*PI)
-    const twist=.121*walk*stride
+    steer=mix(steer,Number(helm),blend)
+    onRope=mix(onRope,Number(climb),blend)
+    recoil=mix(recoil,clamp(hurt),k)
+    lean=mix(lean,moveX*motion,slow)
+    back=mix(back,motion>.08?moveZ:1,blend)
+    stagger=mix(stagger,landing,k)
+    const jog=smooth((motion-.25)/.32),fast=smooth((motion-.57)/.43)
+    const walk=smooth(motion/.32)*(1-wet)*(1-onRope)*(1-jump)*(1-steer)
+    const period=.855-.202*jog-.163*fast
+    const pace=min(1,motion/.26)
+    gait=(gait+dt*pace*(1-jump*.62)/period)%1
+    paddle+=dt*(2.85+4.54*motion)
+    const stride=sin(TAU*gait),plant=cos(TAU*gait),idle=sin(t*2.7+id),wind=sin(t*4.77+id)+.36*cos(t*11.45)
+    const contact=hostile?.72:.42
+    const slash=clamp(attack),cut=smooth(slash/(contact*.61))*(1-smooth((slash-(contact+.1))/(.9-contact)))
+    const phaseArc=smooth((slash-contact+.187)/.374)
+    const arc=reverse?1-phaseArc:phaseArc
+    const roll=sin(PI*clamp(dodge))
+    if(dodge>0)rollDir=dodgeAngle
+    const backward=cos(rollDir)<.56
+    const tuck=backward?0:smooth(roll/.767)
+    const leap=backward?roll:0
+    const lay=clamp(lie),hit=clamp(recoil),rise=sin(lay*PI)
+    const twist=.101*walk*stride
     const blink=smooth(1-abs(((t+id*.657)%4.71)-3.72)*13)
-    eyes.scale.y=1-.89*max(smooth((lay-.8)*5),blink,smooth(hit))
-    const effort=smooth((motion-.29)/.33)
-    const bob=walk*mix(-.009-.076*stride*stride,-.078-.026*run+(.108+.041*run)*stride*stride,effort)
-    root.position.y=mix(hip+idle*.005+bob-.291*tuck-.067*hit-.037*steer,.257,lay)-rise*.117
-    root.rotation.set(lay*PI/2-wet*mix(.55,1.08,motion)-TAU*dodge,-twist*.6,-.032*walk*stride+.04*idle*wet,'YXZ')
-    spine.scale.x=W
-    spine.rotation.set(-.031-idle*.014-.21*walk*run-.069*walk-.185*jump+.127*wet-.087*onRope-.731*tuck-.13*cut+.31*hit-.43*rise,
-      twist*1.47+.028*idle+.266*stride*wet+(-.46+arc*1.08)*cut,
-      -.035*stride*walk-.048*onRope*stride-.09*roll+.09*cut+.17*hit)
-    head.rotation.set(.023+.027*idle+.142*walk*run+.67*wet+.146*onRope-.45*tuck-.23*rise-.072*steer+.08*jump-.15*hit,
-      -spine.rotation.y*.7+.083*sin(1.43*t+id)-lay*.39,.04*sin(t*1.64)-.057*cut)
-    mane.rotation.set(-.093+.087*wind-.478*walk-.856*wet+.28*tuck,.08*stride*walk,.133*wind+.125*walk*stride)
-    plume.rotation.set(.12*wind,.09*wind,.05*wind+.108*walk*plant)
-    sword.visible=max(wet,onRope,steer,tuck,lay)<.2 && (id===0||hostile||cut>.1||id===2)
-    sword.rotation.set(mix(-.885+.164*walk,-1.47,cut),-.186-.22*walk,-.158*cut)
-    for(const {s,thigh,shin,foot} of legs){
-      const swing=s*stride
-      const lift=max(0,s*plant)
-      // Inverse kinematics for the planted boot, a longer flight arc at a sprint.
-      const passing=sin((gait+.25)*2)
-      const offGround=walk*(lift*(.129+.092*effort+.111*run)+effort*max(0,.44+s*plant)*(.083+.055*run))
-      const reach=walk*((.337+.153*effort+.132*run)*swing-lift*(.087+.089*run)+.016*passing)
-      const drop=hip-.15+bob-offGround
-      const extension=min(.739,Math.hypot(reach,drop))
-      const hinge=Math.acos((extension**2-.387**2-.353**2)/(2*.387*.353))
-      let strideAngle=Math.atan2(reach,drop)+Math.atan2(.353*sin(hinge),.387+.353*cos(hinge))
-      let knee=-hinge
-      const ankle=-(strideAngle+knee)-lift*walk*(.31+.46*run)+swing*abs(swing)*(.244+.174*run)*walk*effort
-      foot.rotation.x=mix(ankle,0,max(tuck,lay,jump,wet,onRope,steer))
-      foot.rotation.z=-s*.062
-      strideAngle=mix(strideAngle,(s<0?.992:.094),jump)
-      knee=mix(knee,(s<0?-.92:-.821),jump)
-      strideAngle=mix(strideAngle,.119+swing*(.167+motion*.33),wet)
-      knee=mix(knee,-.289-.249*lift,wet)
-      strideAngle=mix(strideAngle,.796+.553*swing,onRope)
-      knee=mix(knee,-1.15-.62*swing,onRope)
-      thigh.rotation.x=mix(strideAngle,1.45+s*.29,tuck)+.17*steer+.215*hit+rise*.56
-      thigh.rotation.z=s*(.076+.124*steer+lay*.131+.04*hit)
-      thigh.rotation.y=-s*(.113+.2*lay)
-      shin.rotation.x=mix(knee,-1.693,tuck)-.338*steer-.454*hit-.789*rise
+    eyes.scale.y=1-.9*max(smooth((lay-.8)*5),blink,smooth(hit),smooth(fallen*6))
+    const stance=mix(.205,.133,jog)-.033*fast
+    const distance=8.2*motion*period*stance
+    const flight=smooth((abs(stride)-.653)/.347)
+    const bounce=mix(-.08+.045*plant**2,-.12-.013*fast+flight*(.148+.032*fast),jog)
+    let height=hip-.008+idle*.004+walk*bounce-.055*hit-.056*steer-.101*stagger-.057*cut-.07*guard
+    if(rungY!==null)ropes=rungY
+    else if(climb)ropes+=dt*3.1
+    const depth=clamp((velocityY+7)/15)
+    for(const step of legs){
+      const phase=((gait+(step.s===1?0:.5)+.5)%1)-.5
+      const contact=Math.abs(phase)<=stance
+      const q=phase<0?phase+1:phase
+      const swing=clamp((q-stance)/(1-2*stance))
+      const lift=contact?0:sin(PI*swing)
+      let dz=contact?-phase/stance:2*smooth(swing)-1-.215*sin(swing*TAU)
+      dz*=distance*walk
+      const toe=walk*lift*(-.18-.48*jog+.21*fast-.69*cos(PI*swing))
+      const footY=.146+.008*walk+walk*(lift*(.102+.137*jog+.068*fast)+max(0,-sin(toe))*.198)
+      const reach=-dz*back
+      const sideways=dz*lean/max(motion,.15)+step.s*(.045+.048*steer)
+      step.y=footY;step.x=sideways;step.z=reach;step.toe=toe
+      if(contact||lift<.2)height=min(height,footY+sqrt(max(.12,.735**2-reach**2-sideways**2)))
     }
-    for(const {s,arm,elbow} of arms){
-      let ax=-.125-.052*idle-s*stride*walk*(.629+.39*run)-run*walk*.226
-      let ay=-s*.116,az=s*(.211+.046*idle+walk*.064),ex=.358+.066*idle+walk*(.249+.55*run)
-      ax=mix(ax,-.14+s*.48,jump);az=mix(az,s*1.29,jump)
-      ax=mix(ax,.49,steer);az=mix(az,.072*s,steer);ay=mix(ay,.11*s,steer)
-      ex=mix(ex,1.067+.15*s*idle,steer)
-      if(wet>.001){
-        // Breaststroke with a slow scull while floating.
-        ax=mix(ax,.416+motion*(.067+.728*plant),wet)
-        az=mix(az,s*(1.231+.298*stride+motion*(.434+1.16*stride)),wet)
-        ay=mix(ay,-.287*s*plant,wet)
-        ex=mix(ex,.53+.4*plant,wet)
+    height=mix(height,.876-.056*depth,jump)
+    height=mix(height,.87+.033*sin(t*4.8),wet)
+    height=mix(height,.823+.032*sin(ropes*PI/rung),onRope)
+    height=mix(height,.594+.202*roll**4,tuck)
+    height+=leap*(.061*leap+.11)
+    root.position.set(.022*walk*plant-.057*lean+leap*.095*sin(rollDir),
+      mix(height,.257,lay)-rise*.117,-.101*steer*(shipScale-.78)*2.65)
+    const rootPitch=lay*PI/2-wet*mix(.47,1.021,motion)
+    root.rotation.set(rootPitch,0,.026*idle*wet,'YXZ')
+    if(!backward&&roll>0){
+      D.set(-cos(rollDir),0,-sin(rollDir))
+      const angle=TAU*smooth((dodge-.09)/.82)
+      root.quaternion.premultiply(Q.setFromAxisAngle(D,angle))
+      // The centre of mass shifts into the curled torso. Rolling around
+      // the hips alone sends the hat under the deck and the boots skyward.
+      const centre=.174*(1-cos(angle))+(.42-.35*smooth((dodge-.455)/.166))*sin(angle)
+      const length=.32*(cos(angle)-1)+.14*sin(angle)
+      root.position.y+=centre+.13*tuck+.035*sin(PI*dodge)
+      root.position.z+=length*cos(rollDir)
+      root.position.x-=length*sin(rollDir)
+    }
+    if(fallen){
+      root.position.x+=.105*shock-.382*collapse
+      root.position.z+=.165*shock+.13*kneel
+      root.rotation.set(.15*shock+.081*collapse,-.221*kneel-.076*shock,
+        -.199*shock+.162*kneel+1.366*collapse-.071*rebound,'ZYX')
+    }
+    spine.scale.x=W
+    const foreLean=.066*walk+.196*walk*run+.11*jump+.087*onRope+.22*steer+.08*(shipScale-1)*steer
+    spine.rotation.set(-.031-idle*.014-foreLean+.12*wet-.99*tuck-.14*cut+.31*hit-.43*rise-.162*stagger+.24*leap*cos(rollDir),
+      twist*1.14+.025*idle+.142*sin(paddle)*wet+(-.46+arc*1.095)*cut,
+      -.029*stride*walk-.063*onRope*sin(ropes*PI/(2*rung))-.09*roll+.09*cut+.17*hit-.23*lean-.23*leap*sin(rollDir))
+    spine.rotation.y+=guard*.285+(high?.2*cut*(1-2*arc):0)
+    spine.rotation.x-=.084*guard+(high?(arc-.43)*.38*cut:0)
+    if(fallen){
+      spine.rotation.x=mix(spine.rotation.x,.235*shock-.47*(1-collapse)-.106,kneel+shock*(1-kneel))
+      spine.rotation.y=mix(spine.rotation.y,-.35*shock-.145,clamp(fallen*5))
+      spine.rotation.z+=.18*shock-.242*collapse
+    }
+    head.rotation.set(.023+.027*idle+.64*foreLean+.59*wet-.53*tuck-.23*rise-.072*steer-.15*hit-.11*stagger,
+      -spine.rotation.y*.7+.083*sin(1.43*t+id)-lay*.39-.27*lean,.04*sin(t*1.64)-.057*cut)
+    head.rotation.x+=.28*shock-.138*kneel
+    head.rotation.z+=(hat===1?.439:.074)*collapse
+    mane.rotation.set(-.093+.087*wind-.449*walk-.803*wet+.28*tuck,.08*stride*walk,.133*wind+.125*walk*stride)
+    drape(mane,.46+.35*walk+.25*steer+.16*jump,t*6.4+.22*wind)
+    plume.rotation.set(.12*wind,.09*wind,.05*wind+.108*walk*plant)
+    for(const step of legs){
+      const {s,thigh,shin,foot}=step
+      let reach=-step.z,drop=height-step.y,off=step.x
+      if(onRope>.001){
+        const h=rungTarget(ropes,.321,s<0?0:2)
+        reach=mix(reach,.16-.09*smooth((h-.245)/.26),onRope)
+        off=mix(off,s*.08,onRope)
+        drop=mix(drop,height-max(.07,.207+h),onRope)
       }
-      ax=mix(ax,1.86-.75*s*stride,onRope)
-      az=mix(az,s*.094,onRope)
-      ex=mix(ex,.81+.32*s*stride,onRope)
+      const bend=atan2(off,max(.03,drop))
+      const dist=hypot(drop,off)
+      const extension=min(.739,max(.045,hypot(reach,dist)))
+      const hinge=acos((extension**2-.387**2-.353**2)/(2*.387*.353))
+      let strideAngle=atan2(reach,dist)+atan2(.353*sin(hinge),.387+.353*cos(hinge)),knee=-hinge
+      let ankle=-(strideAngle+knee)+step.toe
+      strideAngle=mix(strideAngle,s<0?.59+.54*depth:.08-.345*depth,jump)
+      knee=mix(knee,s<0?-.64-.48*depth:-.73-.27*depth,jump)
+      strideAngle=mix(strideAngle,.119+s*sin(paddle*1.7)*(.162+motion*.29),wet)
+      knee=mix(knee,-.32-.46*max(0,s*cos(paddle*1.7)),wet)
+      strideAngle=mix(strideAngle,.016,rise*.23+lay*.7)
+      knee=mix(knee,-.096-.65*rise,lay)
+      strideAngle=mix(strideAngle,.63+s*.38,leap)
+      knee=mix(knee,-1.05-.11*s,leap)
+      const z=mix(bend,s*(.092+.127*lay+.21*leap),max(jump,tuck,leap,lay,onRope,wet))
+      thigh.rotation.set(mix(strideAngle,1.73+s*.117,tuck)+rise*.52,0,z,'ZXY')
+      shin.rotation.x=mix(knee,-2.16,tuck)-.649*rise
+      foot.rotation.set(mix(ankle,-.225,max(jump,wet,lay,tuck,leap)),-s*.098,-z,'XYZ')
+      if(fallen){
+        thigh.rotation.x=mix(thigh.rotation.x,(s>0?1.32:1.04)*(1-.73*collapse)+.231*collapse,kneel)+shock*(s>0?.15:.37)
+        shin.rotation.x=mix(shin.rotation.x,-1.993+collapse*(s>0?1.31:1.68),kneel)-.52*shock
+        thigh.rotation.z+=s*.067*shock+collapse*(s>0?-.231:-.081)
+        foot.rotation.x=mix(foot.rotation.x,.39-.67*collapse,kneel)
+      }
+    }
+    for(const side of arms){
+      let {s,arm,elbow}=side
+      let ax=-.125-.052*idle+s*stride*walk*(.579+.29*run)-run*walk*.226
+      let ay=-s*.116,az=s*(.226+.032*idle+walk*.064),ex=.358+.066*idle+walk*(.249+.55*run)
+      ax=mix(ax,-.14+s*.48+.268*depth,jump);az=mix(az,s*(.82+.42*(1-depth)),jump)
+      ax=mix(ax,.41+s*.83,leap);az=mix(az,s*.766,leap);ex=mix(ex,.795,leap)
+      if(wet>.001){
+        const effort=smooth(motion/.54)
+        ax=mix(ax,.416+effort*(.067+.685*cos(paddle)),wet)
+        az=mix(az,s*(1.231+.296*sin(paddle)+effort*(.434+1.12*sin(paddle))),wet)
+        ay=mix(ay,-.287*s*cos(paddle),wet)
+        ex=mix(ex,.53+.4*cos(paddle),wet)
+      }
       if(s>0){
-        ax=mix(ax,1.52-arc*.61,cut)
-        ay=mix(ay,-1.166+arc*2.13,cut)
-        az=mix(az,.107,cut)
-        ex=mix(ex,1.057-.685*sin(PI*arc)-.254*arc,cut)
+        ax=mix(ax,1.61-.37*arc,cut)
+        ay=mix(ay,-1.17+2.146*arc,cut)
+        az=mix(az,.122,cut)
+        ex=mix(ex,1.034-.691*sin(PI*arc)-.112*arc,cut)
       }else{
         ax=mix(ax,.408-arc*1.136,cut)
         az=mix(az,-.78,cut)
@@ -429,11 +715,56 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
       }
       arm.rotation.set(mix(ax,.56,tuck)+hit*.207+lay*.046-rise*.5,ay,az+s*(.398*hit+.59*lay+.315*rise),'YXZ')
       elbow.rotation.set(mix(ex,1.602,tuck)+hit*.719,-s*lay*.442,0)
+      if(s>0&&high){
+        grip(side,.219+.168*(1-arc),1.805-1.071*arc,-.284-.336*sin(PI*arc),cut,.43)
+      }
+      grip(side,s>0?.26:-.161,s>0?1.032:1.191,-.452,guard,.83)
+      grip(side,s*.370*shipScale,1.18*shipScale,-.587*shipScale,steer,.68)
+      if(onRope>.001){
+        const h=rungTarget(ropes,1.421,s<0?2:0)
+        grip(side,s*.298, min(1.748,max(.989,h)), -.344+.069*sin(ropes*PI/(2*rung))**2,onRope,.94)
+      }
+    }
+    for(const {skirt,s} of tails){skirt.scale.x=s<0?1-.825*kneel:1;skirt.position.x=s<0?-.098+.064*kneel:.098}
+    plume.rotation.z-=.94*kneel
+    if(fallen){
+      for(const {s,arm,elbow} of arms){
+        const left=s<0
+        arm.rotation.x=mix(arm.rotation.x,left?2.54:.75,kneel)-shock*.527
+        arm.rotation.z=mix(arm.rotation.z,left?.144:-.751,kneel)+s*shock*.862
+        arm.rotation.y=mix(arm.rotation.y,left?.144:.485,kneel)
+        elbow.rotation.x=mix(elbow.rotation.x,left?.97:.804,kneel)
+      }
+      floorPose(smooth(fallen/.17))
+      root.position.y+=.084*rebound
+    }
+    // Compute the blade grip in root space independently of the elbow's local
+    // swing so a cutlass can arc across the opponent instead of the wrist.
+    const hand=arms[1]
+    sword.position.set(0,-.316,-.015).applyQuaternion(hand.elbow.quaternion).add(hand.elbow.position)
+      .applyQuaternion(hand.arm.quaternion).add(hand.arm.position).multiply(spine.scale).applyQuaternion(spine.quaternion)
+    const striking=smooth((slash-.05)/.12)*(1-smooth((slash-.79)/.21))
+    const armed=(id===0||hostile||id===2?1:striking)*(1-max(wet,onRope,steer,tuck,lay,leap))
+    wear=mix(wear,armed,first?1:ease(dt,27))
+    const show=smooth((wear-.28)/.68)
+    sword.visible=show>.012
+    sword.scale.setScalar(max(.001,show))
+    const bladePitch=mix(mix(-.58+.147*walk+.143*jump,high?1.07-2*arc:.58-1.228*arc,cut),.83,guard)
+    sword.rotation.set(bladePitch,mix(mix(-.315-.125*walk,high?-.54+.76*arc:-1.32+2.44*arc,cut),1.26,guard),-.18*cut,'YXZ')
+    if(fallen){
+      const drop=clamp((fallen-.084)/.32),u=smooth(drop)
+      // Release the hilt; the cutlass tumbles beside the fallen corsair.
+      A.set(.344+.146*drop,.094+.37*sin(PI*drop),-.456-.311*drop)
+      A.sub(root.position).applyQuaternion(I.copy(root.quaternion).invert())
+      sword.position.lerp(A,u)
+      Q.setFromEuler(fallDirection.set(0,1.36,-1.54,'YXZ')).premultiply(I)
+      sword.quaternion.slerp(Q,u)
     }
     for(const {skirt,s} of tails){
-      skirt.rotation.set(-.055-.067*wind-.236*walk-.119*run*walk+.111*s*stride*walk-.41*jump-.15*wet-.22*tuck,
+      skirt.rotation.set(-.055-.067*wind-.254*walk-.216*run*walk+.112*s*stride*walk-.41*jump-.15*wet-.22*tuck,
         .12*wind+s*.051+.09*walk*stride+cut*.17,
-        s*(.08+.108*walk+.231*jump+.043*wind))
+        s*(.08+.119*walk+.198*jump+.043*wind))
+      drape(skirt,.26+.36*walk+.11*jump+.22*steer,t*5.36+.7*wind+s*.54)
     }
     first=false
   }
