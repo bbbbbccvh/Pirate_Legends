@@ -10,6 +10,13 @@
 
 Öffne die Truhe am Wrack und segle zur Hafenstadt gegenüber. Mira Venn kennt den nächsten Teil der Geschichte. Die Welt umfasst 32 Inseln und sieben Häfen. Im zweiten Akt erwarten dich unter anderem ein Rennen durch acht Tore, Runenrätsel, die Jadewyrmin Syrra und zwei mögliche Enden.
 
+## Bewegung und Fechten
+
+* **Laufen** – Die Stiefel richten sich einzeln am Hang oder am Schiffsdeck aus. Beim Beschleunigen und Abbremsen verlagert die Figur ihr Gewicht.
+* **Springen** – Tippe die Leertaste für einen kurzen Sprung an. Halte sie für einen höheren Sprung gedrückt. Das geht auch beim freien Gehen an Deck.
+* **Schwimmen** – Mit WASD kraulst du, mit Umschalt schwimmst du schneller. Lass die Bewegungstasten los, um Wasser zu treten.
+* **Fechten** – Drücke F kurz vor Ende eines Hiebs für den nächsten Angriff oder halte F für die Folge aus sechs Angriffen. Pariere kurz vor einem Treffer mit X, lass X los und drücke F für einen Konter.
+
 ## Entern oder versenken
 
 - **Entern** – Nähere dich einem feindlichen Schiff am Ruder auf unter 20 m und drücke **E**. Auch ein intaktes Schiff lässt sich entern. Bei gewöhnlichen Schiffen hat ein schwer beschädigter Gegner weniger Verteidiger.

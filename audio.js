@@ -307,6 +307,26 @@ export function audio(){
         rush(t,1607,208,.334,.36)
         thrum(t+.043,216,73,.23,.062,reed)
         break
+      case 'paddle':
+        rush(t,430+jitter(50),2044,.183,.091,.52,fx,x,.047)
+        rush(t+.087,1537,308,.277,.106,.64,fx,-x,.052)
+        break
+      case 'plank':
+        thrum(t,194+jitter(20),94,.143,.078,'sine',fx,x)
+        rush(t,1231,234,.121,.121,.57,fx,x,.009)
+        break
+      case 'land':
+        thrum(t,137,45,.224,.128,'sine',fx,x)
+        rush(t,1452,130,.233,.22,.52,fx,x,.019)
+        break
+      case 'thrust':
+        rush(t,851,5561,.143,.174,.64,fx,x,.063)
+        thrum(t+.09,566,1047,.114,.021,'sine',fx,-x)
+        break
+      case 'heavy':
+        rush(t+.091,752,3490,.22,.251,.84,fx,x,.108)
+        rush(t+.215,912,125,.221,.28,1.31,fx,-x,.041)
+        break
       case 'sword':
         rush(t,1370,5437,.161,.218,.67,fx,x,.056)
         rush(t+.07,837,228,.217,.219,1.09,fx,-x)

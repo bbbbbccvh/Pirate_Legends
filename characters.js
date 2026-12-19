@@ -1,4 +1,7 @@
 import * as T from 'three'
+import {fitBoot} from './footwork.js'
+import {poseAt} from './dueling.js'
+import {swimPose} from './swim.js'
 
 // All lengths in metres. Each joint draws one indexed surface, including its ornaments.
 const {sin,cos,PI,abs,max,min}=Math, TAU=2*PI
@@ -515,9 +518,11 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
   // the ankle retreats at exactly the movement speed. The pelvis tracks
   // the maximum reachable distance so neither heel hangs above the ground.
   let gait=id*.154,run=0,motion=0,wet=0,onRope=0,jump=0,steer=0,first=true,
-      paddle=id*.76,recoil=0,lean=0,back=1,ropes=0,stagger=0,rollDir=0,wear=0
+      recoil=0,lean=0,back=1,ropes=0,stagger=0,rollDir=0,wear=0
   const rung=7.6/21
-  let guarding=0
+  let guarding=0,ready=0,previousSpeed=0,drive=0,banking=0,support=0,jumpLead=1
+  const stroke=swimPose(),swingPose=new Float32Array(8),sole=new T.Euler()
+  const signals=hero.userData.motion={phase:0,step:0,gait:0}
   // Contact on a flat deck is evaluated in hero space, before ship tilt.
   const rests=[]
   root.traverse(o=>{if(o.isMesh&&o!==sword.steelMesh)rests.push(o)})
@@ -544,7 +549,8 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     return (sign+4*(Math.floor(cycle)+smooth((f-.25)*2)))*rung-.057-h
   }
   function animate(t=0,dt=.016,{speed=0,sprint=false,air=false,swim=false,climb=false,attack=0,dodge=0,hurt=0,lie=0,helm=false,
-    velocityY=0,moveX=0,moveZ=1,dodgeAngle=0,landing=0,shipScale=1,sword:level=0,rungY=null,combo=0,block=0,defeat=0}={}){
+    velocityY=0,moveX=0,moveZ=1,dodgeAngle=0,landing=0,shipScale=1,sword:level=0,rungY=null,combo=0,block=0,defeat=0,floor=null,turn=0,
+    tension=0,load=0,flightY=0,hitSide=1,metres=null}={}){
     const k=first?1:ease(dt,22),slow=first?1:ease(dt,12),blend=first?1:ease(dt,17)
     tintBlade(level)
     const fallen=clamp(defeat),shock=sin(PI*clamp(fallen/.292)),kneel=smooth((fallen-.09)/.264),collapse=smooth((fallen-.27)/.39)
@@ -556,9 +562,14 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     }
     guarding=mix(guarding,clamp(block),blend)
     const guard=guarding*(1-max(fallen,clamp(attack*9),jump,wet,onRope,steer))
-    const reverse=combo===1,high=combo===2
+    ready=mix(ready,clamp(tension),slow)
+    const stanceReady=ready*(1-max(wet,onRope,steer,jump,clamp(defeat*6)))
+    if(air&&jump<.06)jumpLead=sin(TAU*gait)>0?1:-1
     motion=mix(motion,clamp(speed),k)
     run=mix(run,Number(sprint),slow)
+    drive=mix(drive,clamp(.5+(motion-previousSpeed)/max(dt,.005)*.065)*2-1,slow)
+    previousSpeed=motion
+    banking=mix(banking,turn,slow)
     jump=mix(jump,Number(air),blend)
     wet=mix(wet,Number(swim),slow)
     steer=mix(steer,Number(helm),blend)
@@ -567,17 +578,20 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     lean=mix(lean,moveX*motion,slow)
     back=mix(back,motion>.08?moveZ:1,blend)
     stagger=mix(stagger,landing,k)
+    stroke.update(dt,wet,motion,run,lean,t)
+    signals.phase=stroke.phase;signals.water=wet
     const jog=smooth((motion-.25)/.32),fast=smooth((motion-.57)/.43)
     const walk=smooth(motion/.32)*(1-wet)*(1-onRope)*(1-jump)*(1-steer)
-    const period=.855-.202*jog-.163*fast
-    const pace=min(1,motion/.26)
-    gait=(gait+dt*pace*(1-jump*.62)/period)%1
-    paddle+=dt*(2.85+4.54*motion)
+    const period=.968-.289*jog-.163*fast
+    const pace=min(1,motion/.245)
+    const strideSpeed=metres??8.2*motion
+    const stepRate=pace/period*max(1,strideSpeed/8.2)
+    const lastGait=gait
+    gait=(gait+dt*stepRate*(1-jump*.81))%1
     const stride=sin(TAU*gait),plant=cos(TAU*gait),idle=sin(t*2.7+id),wind=sin(t*4.77+id)+.36*cos(t*11.45)
-    const contact=hostile?.72:.42
-    const slash=clamp(attack),cut=smooth(slash/(contact*.61))*(1-smooth((slash-(contact+.1))/(.9-contact)))
-    const phaseArc=smooth((slash-contact+.187)/.374)
-    const arc=reverse?1-phaseArc:phaseArc
+    const slash=clamp(attack),cut=poseAt(swingPose,combo,slash,hostile)
+    const press=sin(PI*smooth((slash-.12)/.77))*cut
+    const extension=press*(combo===3?.154:combo===2?.114:.078)
     const roll=sin(PI*clamp(dodge))
     if(dodge>0)rollDir=dodgeAngle
     const backward=cos(rollDir)<.56
@@ -587,38 +601,53 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     const twist=.101*walk*stride
     const blink=smooth(1-abs(((t+id*.657)%4.71)-3.72)*13)
     eyes.scale.y=1-.9*max(smooth((lay-.8)*5),blink,smooth(hit),smooth(fallen*6))
-    const stance=mix(.205,.133,jog)-.033*fast
-    const distance=8.2*motion*period*stance
-    const flight=smooth((abs(stride)-.653)/.347)
-    const bounce=mix(-.08+.045*plant**2,-.12-.013*fast+flight*(.148+.032*fast),jog)
-    let height=hip-.008+idle*.004+walk*bounce-.055*hit-.056*steer-.101*stagger-.057*cut-.07*guard
+    const stance=mix(.255,.127,jog)-.036*fast
+    const distance=min(.411,strideSpeed/max(.001,stepRate)*stance)
+    const flight=smooth((abs(stride)-.608)/.392)
+    const bounce=mix(-.037-.032*stride**2,-.091-.042*fast+flight*(.117+.042*fast),jog)
+    let height=hip-.018+idle*.005+walk*bounce-.068*hit-.056*steer-.143*stagger-.078*cut-.056*guard
+      -.038*stanceReady-.124*load-.043*abs(banking)*walk-.036*max(0,-drive)
     if(rungY!==null)ropes=rungY
     else if(climb)ropes+=dt*3.1
     const depth=clamp((velocityY+7)/15)
+    const lateral=.029*walk*plant-.044*lean-.044*banking*walk
+    const forward=-extension-.101*steer*(shipScale-.78)*2.65
+    const legsDown=(1-max(jump,wet,steer,tuck,leap,onRope,lay,fallen))
+    signals.gait=gait;signals.step=0
+    const crossed=gait<lastGait?gait+1:gait
+    let ceiling=1.62
     for(const step of legs){
-      const phase=((gait+(step.s===1?0:.5)+.5)%1)-.5
-      const contact=Math.abs(phase)<=stance
+      const offset=step.s===1?0:.5
+      const phase=((gait+offset+.5)%1)-.5
+      const contact=abs(phase)<=stance
       const q=phase<0?phase+1:phase
       const swing=clamp((q-stance)/(1-2*stance))
       const lift=contact?0:sin(PI*swing)
-      let dz=contact?-phase/stance:2*smooth(swing)-1-.215*sin(swing*TAU)
-      dz*=distance*walk
-      const toe=walk*lift*(-.18-.48*jog+.21*fast-.69*cos(PI*swing))
-      const footY=.146+.008*walk+walk*(lift*(.102+.137*jog+.068*fast)+max(0,-sin(toe))*.198)
-      const reach=-dz*back
-      const sideways=dz*lean/max(motion,.15)+step.s*(.045+.048*steer)
-      step.y=footY;step.x=sideways;step.z=reach;step.toe=toe
-      if(contact||lift<.2)height=min(height,footY+sqrt(max(.12,.735**2-reach**2-sideways**2)))
+      if(walk>.24&&legsDown>.8&&Math.floor(lastGait+stance+offset)!==Math.floor(crossed+stance+offset))signals.step=step.s
+      // Cubic swing with a backward tangent as the heel meets the floor.
+      const dz=(contact?-phase/stance:2*smooth(swing)-1-.09*sin(swing*TAU))*distance*walk
+      const toe=walk*lift*(-.19-.42*jog+.13*fast-.72*cos(PI*swing))
+      const flex=walk*(lift*(.101+.109*jog+.059*fast)+max(0,-sin(toe))*.225)
+      const combat=stanceReady*(1-.84*walk)
+      let x=step.thigh.position.x+dz*lean/max(motion,.15)+step.s*(.045+.048*steer+.059*combat)
+      let z=-dz*back-step.s*.164*combat
+      fitBoot(step,floor,x,z,contact&&walk>.58&&lift<.04&&legsDown>.95,legsDown,lift,dt)
+      step.y=.149+flex+step.rise
+      step.x=step.localX-step.thigh.position.x-lateral
+      step.z=step.localZ-forward
+      step.toe=toe
+      const reach=step.y+.002+sqrt(max(.08,.738**2-step.z**2-step.x**2))
+      ceiling=min(ceiling,reach)
     }
-    height=mix(height,.876-.056*depth,jump)
-    height=mix(height,.87+.033*sin(t*4.8),wet)
+    const available=min(0,ceiling-height)*legsDown
+    support=first||dt===0?available:min(available,mix(support,available,ease(dt,29)))
+    height+=support
+    height=mix(height,.864-.069*depth-.054*flightY,jump)
     height=mix(height,.823+.032*sin(ropes*PI/rung),onRope)
     height=mix(height,.594+.202*roll**4,tuck)
     height+=leap*(.061*leap+.11)
-    root.position.set(.022*walk*plant-.057*lean+leap*.095*sin(rollDir),
-      mix(height,.257,lay)-rise*.117,-.101*steer*(shipScale-.78)*2.65)
-    const rootPitch=lay*PI/2-wet*mix(.47,1.021,motion)
-    root.rotation.set(rootPitch,0,.026*idle*wet,'YXZ')
+    root.position.set(lateral+leap*.095*sin(rollDir),mix(height,.257,lay)-rise*.117,forward)
+    root.rotation.set(lay*PI/2,0,0,'YXZ')
     if(!backward&&roll>0){
       D.set(-cos(rollDir),0,-sin(rollDir))
       const angle=TAU*smooth((dodge-.09)/.82)
@@ -638,27 +667,28 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
         -.199*shock+.162*kneel+1.366*collapse-.071*rebound,'ZYX')
     }
     spine.scale.x=W
-    const foreLean=.066*walk+.196*walk*run+.11*jump+.087*onRope+.22*steer+.08*(shipScale-1)*steer
-    spine.rotation.set(-.031-idle*.014-foreLean+.12*wet-.99*tuck-.14*cut+.31*hit-.43*rise-.162*stagger+.24*leap*cos(rollDir),
-      twist*1.14+.025*idle+.142*sin(paddle)*wet+(-.46+arc*1.095)*cut,
-      -.029*stride*walk-.063*onRope*sin(ropes*PI/(2*rung))-.09*roll+.09*cut+.17*hit-.23*lean-.23*leap*sin(rollDir))
-    spine.rotation.y+=guard*.285+(high?.2*cut*(1-2*arc):0)
-    spine.rotation.x-=.084*guard+(high?(arc-.43)*.38*cut:0)
+    const foreLean=.088*walk+.161*walk*run+.097*jump+.087*onRope+.22*steer+.08*(shipScale-1)*steer+.137*drive+.33*load+.056*stanceReady
+    spine.rotation.set(-.031-idle*.014-foreLean-.99*tuck-swingPose[7]*cut+.31*hit-.43*rise-.255*stagger+.24*leap*cos(rollDir),
+      twist*1.35+.025*idle+swingPose[6]*cut+.105*stanceReady+.197*hit*hitSide,
+      -.044*stride*walk-.063*onRope*sin(ropes*PI/(2*rung))-.09*roll+.09*cut+.169*hit*hitSide-.12*lean-.23*leap*sin(rollDir)-.166*banking*walk)
+    spine.rotation.y+=guard*.285
+    spine.rotation.x-=.084*guard
     if(fallen){
       spine.rotation.x=mix(spine.rotation.x,.235*shock-.47*(1-collapse)-.106,kneel+shock*(1-kneel))
       spine.rotation.y=mix(spine.rotation.y,-.35*shock-.145,clamp(fallen*5))
       spine.rotation.z+=.18*shock-.242*collapse
     }
-    head.rotation.set(.023+.027*idle+.64*foreLean+.59*wet-.53*tuck-.23*rise-.072*steer-.15*hit-.11*stagger,
-      -spine.rotation.y*.7+.083*sin(1.43*t+id)-lay*.39-.27*lean,.04*sin(t*1.64)-.057*cut)
+    head.rotation.set(.023+.027*idle+.62*foreLean-.53*tuck-.23*rise-.072*steer-.15*hit-.11*stagger-.14*flightY*jump,
+      -spine.rotation.y*.71+.083*sin(1.43*t+id)-lay*.39-.27*lean-.28*banking,.04*sin(t*1.64)-.057*cut+.073*banking)
+    if(wet>.001)stroke.body(root,spine,head)
     head.rotation.x+=.28*shock-.138*kneel
     head.rotation.z+=(hat===1?.439:.074)*collapse
-    mane.rotation.set(-.093+.087*wind-.449*walk-.803*wet+.28*tuck,.08*stride*walk,.133*wind+.125*walk*stride)
+    mane.rotation.set(-.093+.087*wind-.449*walk-.803*wet+.28*tuck,.08*stride*walk+.19*banking,.133*wind+.125*walk*stride+.21*banking)
     drape(mane,.46+.35*walk+.25*steer+.16*jump,t*6.4+.22*wind)
     plume.rotation.set(.12*wind,.09*wind,.05*wind+.108*walk*plant)
     for(const step of legs){
       const {s,thigh,shin,foot}=step
-      let reach=-step.z,drop=height-step.y,off=step.x
+      let reach=-step.z,drop=height-.002-step.y,off=step.x
       if(onRope>.001){
         const h=rungTarget(ropes,.321,s<0?0:2)
         reach=mix(reach,.16-.09*smooth((h-.245)/.26),onRope)
@@ -670,19 +700,25 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
       const extension=min(.739,max(.045,hypot(reach,dist)))
       const hinge=acos((extension**2-.387**2-.353**2)/(2*.387*.353))
       let strideAngle=atan2(reach,dist)+atan2(.353*sin(hinge),.387+.353*cos(hinge)),knee=-hinge
-      let ankle=-(strideAngle+knee)+step.toe
-      strideAngle=mix(strideAngle,s<0?.59+.54*depth:.08-.345*depth,jump)
-      knee=mix(knee,s<0?-.64-.48*depth:-.73-.27*depth,jump)
-      strideAngle=mix(strideAngle,.119+s*sin(paddle*1.7)*(.162+motion*.29),wet)
-      knee=mix(knee,-.32-.46*max(0,s*cos(paddle*1.7)),wet)
+      const lead=s===jumpLead
+      const gather=flightY*.79+depth*.21
+      strideAngle=mix(strideAngle,lead?.175+.94*gather+.21*walk:.12-.51*depth+.28*flightY,jump)
+      knee=mix(knee,lead?-.34-.98*gather:-.29-.81*depth-.59*flightY,jump)
       strideAngle=mix(strideAngle,.016,rise*.23+lay*.7)
       knee=mix(knee,-.096-.65*rise,lay)
       strideAngle=mix(strideAngle,.63+s*.38,leap)
       knee=mix(knee,-1.05-.11*s,leap)
-      const z=mix(bend,s*(.092+.127*lay+.21*leap),max(jump,tuck,leap,lay,onRope,wet))
+      const z=mix(bend,s*(.092+.127*lay+.21*leap),max(jump,tuck,leap,lay,onRope))
       thigh.rotation.set(mix(strideAngle,1.73+s*.117,tuck)+rise*.52,0,z,'ZXY')
       shin.rotation.x=mix(knee,-2.16,tuck)-.649*rise
-      foot.rotation.set(mix(ankle,-.225,max(jump,wet,lay,tuck,leap)),-s*.098,-z,'XYZ')
+      // Cancel the entire hip/knee rotation before applying the measured
+      // sole orientation. Adding Euler angles would twist a banked foot.
+      Q.multiplyQuaternions(thigh.quaternion,shin.quaternion).invert()
+      I.setFromEuler(sole.set(step.pitch+step.toe,-s*.098,step.bank,'ZXY'))
+      foot.quaternion.multiplyQuaternions(Q,I)
+      Q.setFromEuler(sole.set(-.185-.209*depth,-s*.076,-z,'XYZ'))
+      foot.quaternion.slerp(Q,max(jump,lay,tuck,leap))
+      if(wet>.001)stroke.leg(step)
       if(fallen){
         thigh.rotation.x=mix(thigh.rotation.x,(s>0?1.32:1.04)*(1-.73*collapse)+.231*collapse,kneel)+shock*(s>0?.15:.37)
         shin.rotation.x=mix(shin.rotation.x,-1.993+collapse*(s>0?1.31:1.68),kneel)-.52*shock
@@ -694,32 +730,26 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
       let {s,arm,elbow}=side
       let ax=-.125-.052*idle+s*stride*walk*(.579+.29*run)-run*walk*.226
       let ay=-s*.116,az=s*(.226+.032*idle+walk*.064),ex=.358+.066*idle+walk*(.249+.55*run)
-      ax=mix(ax,-.14+s*.48+.268*depth,jump);az=mix(az,s*(.82+.42*(1-depth)),jump)
+      const leading=s!==jumpLead
+      ax=mix(ax,leading?.17+1.23*depth+.36*flightY:-.69*depth+.24*flightY,jump)
+      az=mix(az,s*(.42+.69*(1-depth)+.16*flightY),jump)
+      ex=mix(ex,leading?.48+.52*depth:.25+.29*flightY,jump)
+      ax-=.54*load+.27*stagger
+      az+=s*(.22*stagger-.23*load)
       ax=mix(ax,.41+s*.83,leap);az=mix(az,s*.766,leap);ex=mix(ex,.795,leap)
-      if(wet>.001){
-        const effort=smooth(motion/.54)
-        ax=mix(ax,.416+effort*(.067+.685*cos(paddle)),wet)
-        az=mix(az,s*(1.231+.296*sin(paddle)+effort*(.434+1.12*sin(paddle))),wet)
-        ay=mix(ay,-.287*s*cos(paddle),wet)
-        ex=mix(ex,.53+.4*cos(paddle),wet)
-      }
-      if(s>0){
-        ax=mix(ax,1.61-.37*arc,cut)
-        ay=mix(ay,-1.17+2.146*arc,cut)
-        az=mix(az,.122,cut)
-        ex=mix(ex,1.034-.691*sin(PI*arc)-.112*arc,cut)
-      }else{
-        ax=mix(ax,.408-arc*1.136,cut)
-        az=mix(az,-.78,cut)
-        ex=mix(ex,.798,cut)
+      if(s<0){
+        ax=mix(ax,-.41-.72*press+.51*swingPose[6],cut)
+        az=mix(az,-.69-.39*press,cut)
+        ex=mix(ex,.82-.4*press,cut)
       }
       arm.rotation.set(mix(ax,.56,tuck)+hit*.207+lay*.046-rise*.5,ay,az+s*(.398*hit+.59*lay+.315*rise),'YXZ')
       elbow.rotation.set(mix(ex,1.602,tuck)+hit*.719,-s*lay*.442,0)
-      if(s>0&&high){
-        grip(side,.219+.168*(1-arc),1.805-1.071*arc,-.284-.336*sin(PI*arc),cut,.43)
-      }
+      const prepared=stanceReady*(1-cut)*(1-.68*walk)
+      grip(side,s>0?.47:-.29,s>0?1.09:1.28,s>0?-.41:-.31,prepared,.72)
+      if(s>0)grip(side,swingPose[0],swingPose[1],swingPose[2],cut,.76)
       grip(side,s>0?.26:-.161,s>0?1.032:1.191,-.452,guard,.83)
       grip(side,s*.370*shipScale,1.18*shipScale,-.587*shipScale,steer,.68)
+      if(wet>.001)stroke.arm(side)
       if(onRope>.001){
         const h=rungTarget(ropes,1.421,s<0?2:0)
         grip(side,s*.298, min(1.748,max(.989,h)), -.344+.069*sin(ropes*PI/(2*rung))**2,onRope,.94)
@@ -749,8 +779,10 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     const show=smooth((wear-.28)/.68)
     sword.visible=show>.012
     sword.scale.setScalar(max(.001,show))
-    const bladePitch=mix(mix(-.58+.147*walk+.143*jump,high?1.07-2*arc:.58-1.228*arc,cut),.83,guard)
-    sword.rotation.set(bladePitch,mix(mix(-.315-.125*walk,high?-.54+.76*arc:-1.32+2.44*arc,cut),1.26,guard),-.18*cut,'YXZ')
+    const readyBlade=stanceReady*(1-.58*walk)
+    const bladePitch=mix(mix(mix(-.51+.132*walk+.143*jump,.46,readyBlade),swingPose[3],cut),.83,guard)
+    const bladeYaw=mix(mix(mix(-.39-.21*walk,-.29,readyBlade),swingPose[4],cut),1.26,guard)
+    sword.rotation.set(bladePitch,bladeYaw,swingPose[5]*cut-.18*guard,'YXZ')
     if(fallen){
       const drop=clamp((fallen-.084)/.32),u=smooth(drop)
       // Release the hilt; the cutlass tumbles beside the fallen corsair.
@@ -762,7 +794,7 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     }
     for(const {skirt,s} of tails){
       skirt.rotation.set(-.055-.067*wind-.254*walk-.216*run*walk+.112*s*stride*walk-.41*jump-.15*wet-.22*tuck,
-        .12*wind+s*.051+.09*walk*stride+cut*.17,
+        .12*wind+s*.051+.09*walk*stride+cut*.17-s*.24*banking,
         s*(.08+.119*walk+.198*jump+.043*wind))
       drape(skirt,.26+.36*walk+.11*jump+.22*steer,t*5.36+.7*wind+s*.54)
     }

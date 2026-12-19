@@ -1,4 +1,7 @@
 import * as T from 'three'
+import {footing} from './footwork.js'
+import {cuts} from './dueling.js'
+import {motionEffects} from './motionfx.js'
 import {boatPoint,localPoint,scaleOf,hullClearance,boomLimit,separate,deckHeight,repel,deckClamp} from './collision.js'
 import {base,isles,ports,beasts,arc,ships,milestones,ranks,factions,clamp,smooth,dist,az,wrap,lerp,nearest,tide} from './world.js'
 import {pirate} from './characters.js'
@@ -19,6 +22,8 @@ function read(id){try{return JSON.parse(localStorage.getItem(id))}catch{}}
 let lock=0,follow=true,ladder=null,watch=[],contact,preview=null
 let seabed=null,combo=0,chain=0,guard=0,parry=0,volley=0,autoHold=false,track=null,storySet=null,hiddenUi=false
 let stroll=null,mx=0,mz=0,moveX=0,moveZ=0,turnGoal=0,visualY=0,impact=false,landing=0,leap=0,camEase=0,sprintActive=false,turnLag=0,canJump=0,holdJump=0,footMode=false
+let effects,metres=0,deckLift=0,loadTime=0,hang=0,landPower=0,swimStart=false,lastStroke=-1
+let threat=0,bufferedCut=0,bufferedRoll=0,opener=0,riposte=0,hitSide=1
 let S,mode='menu',page='',inGame=false,dirty=false,saving=true,slot=read(SLOT),opts={quality:2,master:.72,music:.56,sfx:.8,muted:false,sensitivity:1,...read(PREF)}
 const sound=audio(),play=name=>sound.play(name)
 function levels(){sound.set(opts.muted?0:opts.master,opts.music,opts.sfx);$('mute').classList.toggle('muted',opts.muted)}
@@ -126,6 +131,7 @@ async function begin(fresh){
   for(let i=0;i<3;i++){let p={x:-11+(i-1)*2,z:-27.5-(i-1)*2};isles[0].env.colliders.push({...p,r:2.1,h:4,base:0})}
   vessel=new T.Group;scene.add(vessel)
   initParticles()
+  effects=motionEffects(scene)
   finalDraw=finish(scene,cam,renderer,isles)
   let sheet=document.createElement('canvas');sheet.width=sheet.height=128
   let ctx=sheet.getContext('2d'),g=ctx.createRadialGradient(64,64,5,64,64,63)
@@ -221,7 +227,7 @@ function view(dt){
   let offset=lock*len*.31
   focus.set(S.boat.x+cos(heading)*offset,3.8+S.tier*.4,S.boat.z+sin(heading)*offset)
  }
- else focus.copy(hero.position).y+=swimming?1.32:1.53
+ else focus.copy(hero.position).y+=lerp(1.53,1.14,hero.userData.motion.water||0)-hang*.17
  if(challenge||stroll)focus.y+=.12
  camTarget.set(-sin(heading)*cos(pitch)*len,sin(pitch)*len,cos(heading)*cos(pitch)*len).add(focus)
  camTarget.y=max(.58,camTarget.y)
@@ -247,7 +253,7 @@ function view(dt){
  if(!S.aboard)for(const b of [S.boat,...enemies]){
    if(!b.boss&&dist(S,b)<21&&boomLimit(focus,cam.position,b,.24)<1)cam.position.copy(camTarget)
  }
- let targetFOV=sailing?59+abs(velocity)*.32:walk>.9?61:56
+ let targetFOV=sailing?59+abs(velocity)*.32:56+(swimming?3:5)*smooth(.56,1,walk)
  cam.fov=lerp(cam.fov,targetFOV,1-Math.exp(-dt*5));cam.updateProjectionMatrix()
  cam.lookAt(focus);cam.updateMatrixWorld()
 }
@@ -265,19 +271,20 @@ function alignToDeck(o,root,a){
  o.quaternion.copy(root.quaternion).multiply(yawRotation.setFromAxisAngle(tiltAxis,-a))
 }
 function syncActor(dt){
- let b=S.boat
+ let b=S.boat,floor=null
  floatBoat(vessel,b);hull.userData.animate(t,abs(velocity)/17,turn)
  party.forEach((g,i)=>g.userData.animate(t+i,dt,{shipScale:b.scale}))
  let deck=challenge||stroll
  if(deck){
   let p=deck,root=challenge?p.ship.model:vessel,s=challenge?scaleOf(p.ship):b.scale,a=challenge?p.ship.a:b.a
   if(challenge)floatBoat(root,p.ship)
-  function loc(o){return new V(o.x,deckHeight(o,s),o.z).applyQuaternion(root.quaternion).add(root.position)}
+  function loc(o){return new V(o.x,deckHeight(o,s)+(o===p?deckLift:0),o.z).applyQuaternion(root.quaternion).add(root.position)}
   hero.position.copy(loc(p))
   alignToDeck(hero,root,face-a)
+  if(!air)floor=footing(p,face-a,deckHeight(p,s),null,s)
   if(challenge&&p.rival){
    p.rival.position.copy(loc(p.enemy));alignToDeck(p.rival,root,p.enemy.yaw??PI)
-   p.rival.userData.animate(t,dt,{attack:p.enemy.wind>0?1-p.enemy.wind/.7:0,speed:p.enemy.walk||0,hurt:p.enemy.stun*4,combo:p.enemy.combo||0})
+   animateFoe(p.rival,p.enemy,dt,footing(p.enemy,p.enemy.yaw??PI,deckHeight(p.enemy,s),null,s))
   }
   S.x=hero.position.x;S.z=hero.position.z
  }else if(S.aboard){
@@ -288,6 +295,10 @@ function syncActor(dt){
   visualY=instant||abs(visualY-grounded)>2?grounded:lerp(visualY,grounded,1-Math.exp(-dt*lag))
   if(!swimming&&!air&&!climbing)visualY=clamp(visualY,grounded-.034,grounded+.085)
   hero.position.set(S.x,visualY,S.z);hero.rotation.set(0,-face,0)
+  if(!swimming&&!air&&!climbing){
+   const isle=nearest(isles,S),top=grounded-ground(S)>.15?grounded:null
+   floor=footing(S,face,visualY,isle,0,top)
+  }
  }
  contact.visible=!S.aboard&&!swimming&&!climbing
  if(contact.visible){
@@ -296,10 +307,42 @@ function syncActor(dt){
   contact.rotation.z=clamp((ground({x:S.x+.2,z:S.z})-ground({x:S.x-.2,z:S.z}))/.4,-.54,.54)
   contact.rotation.x=clamp((ground({x:S.x,z:S.z-.2})-ground({x:S.x,z:S.z+.2}))/.4,-.54,.54)
  }
- if(mode!=='intro')hero.userData.animate(t,dt,{helm:S.aboard&&!deck,speed:walk,sprint:sprintActive,air,swim:swimming,climb:climbing,attack:attack?1-attack/.49:0,dodge:roll?1-roll/.48:0,hurt:clamp(hurt*3),velocityY:fall,grounded:!air,moving:walk>.06,moveX,moveZ,facing:face,dodgeAngle:wrap(dodgeDir-face),shipScale:b.scale,sword:S.sword,combo,block:guard,rungY:ladder?grounded-ladder.base:null,landing:clamp(landing/.19)})
+ if(mode==='intro')return
+ const slash=attack?1-attack/cuts[combo].duration:0
+ hero.userData.animate(t,dt,{
+  helm:S.aboard&&!deck,speed:walk,sprint:sprintActive,air,swim:swimming,climb:climbing,attack:slash,
+  dodge:roll?1-roll/.48:0,hurt:clamp(hurt*3),velocityY:fall,moveX,moveZ,dodgeAngle:wrap(dodgeDir-face),
+  shipScale:b.scale,sword:S.sword,combo,block:guard,rungY:ladder?grounded-ladder.base:null,
+  landing:landPower*smooth(0,.225,landing),floor,turn:turnLag,tension:threat,metres,
+  load:loadTime?sin(PI*(1-loadTime/.068)):0,flightY:hang,hitSide
+ })
+ const sig=hero.userData.motion
+ effects.update(t,dt,hero,{swimming,walk,phase:sig.phase,attack:slash,combo,swimStart,rolling:!!roll})
+ if(swimming){
+  const stroke=Math.floor(sig.phase/PI)
+  if(walk>.44&&lastStroke!==-1&&stroke!==lastStroke){
+   const side=stroke?-.36:.36,x=S.x+cos(face)*side+.94*sin(face),z=S.z+sin(face)*side-.94*cos(face)
+   burst(new V(x,tide(x,z,t)+.01,z),3,'spray');play('paddle')
+  }
+  lastStroke=stroke
+ }else{
+  lastStroke=-1
+  if(sig.step&&metres>.5&&!roll&&!air&&!climbing&&!landing){
+   const shallows=!deck&&grounded<.08
+   play(shallows?'paddle':deck?'plank':'step')
+   if(shallows)burst(new V(S.x,.015,S.z),3,'spray')
+  }
+ }
+ swimStart=false
+}
+function animateFoe(model,f,dt,floor){
+ model.userData.animate(t,dt,{attack:f.wind>0?1-f.wind/.7:0,speed:f.walk||0,metres:(f.walk||0)*8.2,
+  moveZ:f.forward??1,moveX:f.side??0,hurt:f.stun*4,hitSide:f.sideHit,combo:f.combo||0,tension:f.ready||0,floor})
 }
 function clearMotion(){
  mx=mz=moveX=moveZ=attack=roll=turn=turnLag=walk=fall=holdJump=canJump=landing=0
+ loadTime=metres=deckLift=hang=threat=bufferedCut=bufferedRoll=riposte=0
+ swimStart=false;lastStroke=-1
  guard=parry=chain=0;impact=air=climbing=swimming=sprintActive=false;ladder=null
 }
 function blockHulls(){
@@ -337,7 +380,7 @@ function burst(pos,n,type='foam'){
   const p=pool[particle++%pool.length],r=Math.random(),a=Math.random()*6.28,sm=type==='smoke',gold=type==='gold',fire=type==='fire'
   p.pos.copy(pos);let speed=(sm?1.8:fire?6:gold?2:2.6)*r
   p.v.set(sin(a)*speed,(sm?2:gold?5:fire?7:4)*Math.random(),cos(a)*speed)
-  p.life=p.total=.38+r*(sm?1.5:.57);p.radius=(sm?.65:fire?.25:gold?.077:.15)*(.45+r);p.type=type
+  p.life=p.total=.38+r*(sm?1.5:.57);p.radius=(sm?.65:fire?.25:gold?.077:type==='spray'?.044:.15)*(.45+r);p.type=type
   p.color=new T.Color(sm?(r>.55?0x9e9b91:0xd9d3be):gold?(r>.5?0xffd24b:0xfffbc3):fire?(r>.4?0xff721d:0xffea65):r>.45?0xd4fffe:0xffffff)
  }
 }
@@ -414,14 +457,18 @@ function onFoot(dt){
  let dir=S.angle+Math.atan2(x,z)
  let target=challenge?.enemy||(!S.aboard&&nearest(foes,S))
  let p=deck||S,a=deck?(challenge?challenge.ship.a:S.boat.a):0
- if(target&&attack>.07&&dist(p,target)<4.4)turnGoal=az(p,target)+a
+ threat=target&&dist(p,target)<5.3?1:0
+ if(target&&(attack>.07||guard>.16)&&dist(p,target)<4.4)turnGoal=az(p,target)+a
  else if(moving&&!roll)turnGoal=dir
  else turnGoal=face
- face+=wrap(turnGoal-face)*(1-Math.exp(-dt*(attack?22:14)))
- let speed=(swimming?4.65:deck?sprint?4.7:3.15:sprint?8.2:4.7)*(deck?1:1+.09*S.skill[2])
+ const angleDelta=wrap(turnGoal-face)
+ turnLag=lerp(turnLag,clamp(angleDelta*1.14,-1,1),1-Math.exp(-dt*12))
+ face+=angleDelta*(1-Math.exp(-dt*(attack?24:swimming?10:17)))
+ let speed=(swimming?sprint?6.05:4.65:deck?sprint?4.7:3.15:sprint?8.2:4.7)*(deck?1:1+.09*S.skill[2])
  if(attack>.09)speed*=.54
  if(guard>.2)speed*=.53
- let rate=1-Math.exp(-dt*(air?7.2:swimming?9.8:moving?16:21))
+ const reversing=moving&&mx*sin(dir)-mz*cos(dir)<-.1
+ let rate=1-Math.exp(-dt*(air?moving?7.8:2.9:swimming?moving?7.6:5.3:reversing?23:moving?15.6:26))
  mx=lerp(mx,moving?sin(dir)*speed:0,rate)
  mz=lerp(mz,moving?-cos(dir)*speed:0,rate)
  if(!moving&&hypot(mx,mz)<.12)mx=mz=0
@@ -440,6 +487,8 @@ function onFoot(dt){
    let c=holdPosition(challenge.ship,i);repel(p,c.x,c.z,.62)
   }
   deckClamp(p,s,stroll?party:[])
+  canJump=air?0:.1
+  deckLift=verticalMotion(dt,deckLift,0)
  }else{
   bound(S);climbing=false
   for(let n=0;n<2;n++){
@@ -453,30 +502,45 @@ function onFoot(dt){
   if(h>grounded+1.85&&!swimming&&!climbing){S.x=ox;S.z=oz;h=terrain(S)}
   let level=tide(S.x,S.z,t)-.88
   swimming=h<(swimming?-.61:-.83)&&grounded<(swimming?-.25:-.51)&&fall<=0
-  if(swimming){grounded=level;air=false;fall=0;roll=attack=0;impact=false;holdJump=canJump=0}
+  if(swimming){grounded=level;air=false;fall=0;roll=attack=0;impact=false;holdJump=canJump=loadTime=hang=landing=0}
   else if(climbing){grounded=min(h,grounded+dt*3.1);fall=0;air=false}
-  else{
-   if(holdJump>0&&canJump>0&&!roll){fall=7.6;holdJump=canJump=0;air=true;play('jump')}
-   fall-=20*dt;grounded+=dt*fall
-   if(grounded<=h){
-    if(fall<-4){landing=.19;play('step')}
-    air=false;grounded=h;fall=0;canJump=.1
-   }else if(grounded>h+.14||fall>0)air=true
-  }
-  if(swimming!==swimBefore){burst(new V(S.x,.1,S.z),12);play('splash')}
+  else grounded=verticalMotion(dt,grounded,h)
+  if(swimming!==swimBefore){swimStart=swimming;burst(new V(S.x,.1,S.z),swimming?15:7);play('splash')}
  }
  let vx=(p.x-ox)/max(dt,.00001),vz=(p.z-oz)/max(dt,.00001),actual=min(speed,hypot(vx,vz))
  if(!moving&&actual<.24)actual=0
  if(roll)actual=0
- walk=lerp(walk,clamp(actual/(swimming?4.65:8.2)),1-Math.exp(-dt*26))
- sprintActive=walk>.77&&!swimming
+ metres=lerp(metres,actual,1-Math.exp(-dt*32))
+ walk=lerp(walk,clamp(actual/(swimming?6.05:8.2)),1-Math.exp(-dt*26))
+ sprintActive=swimming?walk>.87:walk>.77
  let diff=face-a,n=max(.3,hypot(vx,vz))
  moveX=lerp(moveX,(vx*cos(diff)+vz*sin(diff))/n,rate)
  moveZ=lerp(moveZ,(vx*sin(diff)-vz*cos(diff))/n,rate)
- if(actual>.6&&!air&&!roll&&!climbing&&(stepTimer-=dt)<0){
-  stepTimer=swimming?.47:sprintActive?.245:.325
-  if(swimming){burst(new V(S.x,.13,S.z),4);play('splash')}else play('step')
+}
+// Jump anticipation, coyote time, variable rise and a softer apex.
+// While walking down a grade, remain grounded across small height deltas.
+function verticalMotion(dt,y,h){
+ if(!loadTime&&holdJump>0&&canJump>0&&!roll){
+  loadTime=.068;holdJump=0;landing=0
  }
+ if(loadTime){
+  loadTime=max(0,loadTime-dt)
+  if(!loadTime){
+   fall=7.65;air=true;canJump=0;play('jump')
+  }
+ }
+ if(!air&&fall<=0&&y-h<=.125){
+  fall=0;hang=0;canJump=.107
+  return h
+ }
+ const gravity=fall>1&&!down('Space')?31:abs(fall)<1.3?15.8:fall>0?20.5:23.4
+ y+=fall*dt-.5*gravity*dt*dt;fall-=gravity*dt
+ air=true;hang=1-smooth(.2,7.6,abs(fall))
+ if(y<=h&&fall<=0){
+  if(fall<-3.1){landing=.225;landPower=clamp(-fall/10,.4,1);play('land')}
+  air=false;fall=hang=0;canJump=.107;y=h
+ }
+ return y
 }
 function sail(dt){
  const b=S.boat
@@ -505,28 +569,44 @@ function sail(dt){
 function actJump(){
  let w=atLadder()
  if(w&&!ladder)return ascend(w)
- if(!S.aboard&&!swimming&&!climbing&&!roll)holdJump=.13
+ if((!S.aboard||stroll||challenge)&&!swimming&&!climbing&&!roll)holdJump=.16
 }
 function dodge(){
- if(air||ladder||climbing||roll||boost||swimming||S.aboard&&!challenge&&!stroll)return
+ if(air||loadTime||ladder||climbing||roll||boost||swimming||S.aboard&&!challenge&&!stroll)return
+ bufferedRoll=bufferedCut=0
  roll=.48;invul=.55;boost=1.07;attack=0;impact=false;mx=mz=0
  let x=+down('KeyD')-down('KeyA'),z=+down('KeyW')-down('KeyS')
  dodgeDir=S.angle+(x||z?Math.atan2(x,z):PI)
  play('sword')
 }
+function queueStrike(){
+ if(attack>0&&attack<.19)bufferedCut=.2
+ strike()
+}
 function strike(){
  if(climbing||ladder||attack||roll||swimming||guard>.2||challenge?.ship.cleared)return
  if(S.aboard&&!challenge&&!stroll)return cannon()
- combo=chain>0?(combo+1)%3:0;chain=.95;attack=.49;impact=true;play('sword')
+ if(riposte)combo=3
+ else if(chain>0)combo=(combo+1)%cuts.length
+ else{
+  // Even separate taps start with different lead cuts.
+  combo=[0,3,1,4][opener++%4]
+  if(air)combo=2
+ }
+ riposte=bufferedCut=0;chain=cuts[combo].duration+.465;attack=cuts[combo].duration;impact=true
+ play(combo===2||combo===5?'heavy':combo===3?'thrust':'sword')
 }
 function contactHit(){
  impact=false
- let f=challenge?challenge.enemy:nearest(foes,S)
- let p=challenge||S
- if(!f||stroll||dist(f,p)>2.87||(!challenge&&abs(ground(f)-grounded)>1.65))return
- f.hp-=(26+S.sword*14+S.skill[0]*9+(S.crew.includes(1)?7:0))*(combo===2?1.38:1)
- f.stun=.19;play('hit');quake=.14
- burst((challenge?challenge.rival:f.model).position.clone().add(new V(0,1.42,0)),12,'gold')
+ const f=challenge?challenge.enemy:nearest(foes,S),p=challenge||S,action=cuts[combo]
+ if(!f||stroll||dist(f,p)>action.reach||(!challenge&&abs(ground(f)-grounded)>1.65))return
+ const target=az(p,f)+(challenge?challenge.ship.a:0)
+ if(abs(wrap(target-face))>(combo===3?.73:1.28))return
+ f.hp-=(26+S.sword*14+S.skill[0]*9+(S.crew.includes(1)?7:0))*action.power
+ f.sideHit=combo===1||combo===5?-1:1
+ f.stun=max(f.stun,action.power>1.3?.315:.154);play('hit');quake=action.power>1.3?.151:.075
+ const model=challenge?challenge.rival:f.model
+ burst(model.position.clone().lerp(hero.position,.15).add(new V(0,action.poses[1][1],0)),9,'gold')
  if(f.hp<=0){
   if(challenge){
    let p=challenge,e=p.ship
@@ -574,27 +654,27 @@ function heal(){
 }
 function duel(dt,f,p,onDeck=false){
  let d=dist(p,f),angle=az(f,p),ox=f.x,oz=f.z
- f.stun=max(0,f.stun-dt);f.wait-=dt
+ f.stun=max(0,f.stun-dt);f.wait-=dt;f.ready=0
  if((d>15||swimming||ladder)&&!onDeck){
   let home=isles[f.i],target={x:home.x,z:home.z+5}
   if(dist(f,target)>.4){angle=az(f,target);f.x+=sin(angle)*dt*2;f.z-=cos(angle)*dt*2}
   else angle=PI
   f.wind=0
  }else{
-  battle=3
+  battle=3;f.ready=d<5.4?1:0
   if(f.wind>0){
    let prev=f.wind;f.wind=max(0,f.wind-dt)
-   if(prev>.196&&f.wind<=.196&&d<2.66&&(onDeck||abs(ground(f)-grounded)<1.6)){
+   if(prev>.196&&f.wind<=.196&&d<2.32&&abs(wrap(angle-f.yaw))<1.3&&(onDeck?deckLift<1.3:abs(ground(f)-grounded)<1.6)){
     if(parry>0||guard>.55){
      let perfect=parry>0
      f.stun=perfect?1.24:.23;f.wait=perfect?2.36:1.04
      if(!perfect)harm(3)
-     else{chain=.72;combo=1;toast('Parade · Jetzt kontern!',1.25)}
+     else{riposte=.77;toast('Parade · Jetzt kontern!',1.25)}
      burst(hero.position.clone().add(new V(0,1.3,0)),18,'gold');play('hit')
-    }else harm(onDeck?18:15)
+    }else{hitSide=f.combo%2?1:-1;harm(onDeck?18:15)}
    }
   }else if(!f.stun){
-   if(d<2.15&&f.wait<=0){f.wind=.7;f.wait=1.86;f.combo=((f.combo||0)+1)%3}
+   if(d<2.15&&f.wait<=0){f.wind=.7;f.wait=1.86;f.combo=((f.combo??(onDeck?2:0))+1)%cuts.length}
    else{
     let m=d>1.8?2.45:d<1.38?-1.98:0
     f.x+=sin(angle)*dt*m;f.z-=cos(angle)*dt*m
@@ -605,6 +685,11 @@ function duel(dt,f,p,onDeck=false){
  }
  f.walk=lerp(f.walk||0,clamp(hypot(f.x-ox,f.z-oz)/max(dt*8.2,.001)),1-Math.exp(-dt*18))
  f.yaw??=PI;f.yaw+=wrap(angle-f.yaw)*(1-Math.exp(-dt*12))
+ const length=hypot(f.x-ox,f.z-oz)
+ if(length>.00001){
+  f.forward=((f.x-ox)*sin(f.yaw)-(f.z-oz)*cos(f.yaw))/length
+  f.side=((f.x-ox)*cos(f.yaw)+(f.z-oz)*sin(f.yaw))/length
+ }
  if(!onDeck)f.model.rotation.y=-f.yaw
 }
 function leaveDeck(){
@@ -662,10 +747,10 @@ function hookAction(){
   if(f){f.looted=true;S.fruit++;reward(35,9,'Beutel · 1 Mango');return true}
  }
 }
-function shot(from,to,owner,damage,span){
+function shot(from,to,owner,damage,span,target=null){
  let model=new T.Mesh(ballGeo,owner?ballMat:black)
  scene.add(model);model.position.copy(from)
- balls.push({model,from,to,owner,damage,span,age:0,volley})
+ balls.push({model,from,to,owner,damage,span,age:0,volley,target})
  burst(from,15,'smoke');burst(from,10,'fire')
 }
 function cannon(){
@@ -680,7 +765,7 @@ function cannon(){
  play('cannon');quake=.48
  for(let j=0;j<2+S.tier;j++){
   let shift=(j-.5-S.tier*.5)*1.25
-  shot(start.clone().add(new V(cos(a)*shift,0,sin(a)*shift)),new V(b.x+sin(a)*len+cos(a)*shift,1.2,b.z-cos(a)*len+sin(a)*shift),null,16+S.gun*5,len/62)
+  shot(start.clone().add(new V(cos(a)*shift,0,sin(a)*shift)),new V(b.x+sin(a)*len+cos(a)*shift,1.2,b.z-cos(a)*len+sin(a)*shift),null,16+S.gun*5,len/62,e)
  }
 }
 function sink(e,boarding=false){
@@ -704,8 +789,8 @@ function projectiles(dt){
   if(b.owner){
    if(S.aboard&&!challenge&&dist(S.boat,p)<5.5){harm(b.damage,true);hit=true}
   }else{
-   let e=nearest(enemies,p)
-   if(e&&e!==challenge?.ship&&dist(e,p)<(e.boss?9:5.7)){
+   const e=b.target
+   if(e&&!e.dead&&!e.cleared&&e!==challenge?.ship&&dist(e,p)<(e.boss?9:5.7)){
     hit=true;battle=4
     if(e.safeVolley!==b.volley)e.hp-=b.damage
     if(!e.boss&&!e.disabled&&e.hp<=e.maxhp*.42){
@@ -794,7 +879,7 @@ function interaction(){
     S.x=a.x;S.z=a.z+side*a.r*.81;S.angle=face=side===1?0:PI
    }else{S.x=b.x+sin(angle)*d;S.z=b.z-cos(angle)*d;S.angle=face=angle}
    clearMotion();S.aboard=false;grounded=ground(S);collideLand(S,.48,grounded);grounded=max(ground(S),-.7)
-   blockHulls();if(!near){swimming=true;grounded=tide(S.x,S.z,t)-.88;play('splash');burst(new V(S.x,.12,S.z),18)}
+   blockHulls();if(!near){swimming=swimStart=true;grounded=tide(S.x,S.z,t)-.88;play('splash');burst(new V(S.x,.12,S.z),18)}
    instant=true;orbit=lock=0;pitch=.29;zoom=1;velocity=0;fall=0;save()
   }}
  }
@@ -829,14 +914,17 @@ function animateWorld(dt){
   let k=d>3.7?clamp(to-n.z,-dt*1.1,dt*1.1):0;n.z+=k
   if(m.visible){
    m.rotation.y+=wrap((d<4?-az(n,S):k<-.002?0:PI)-m.rotation.y)*clamp(dt*5)
-   place(m,n);m.userData.animate(t+n.role,dt,{speed:abs(k)>.003?.36:0})
+   place(m,n)
+   const speed=abs(k)/max(dt,.001)
+   m.userData.animate(t+n.role,dt,{speed:speed/8.2,metres:speed,moveZ:k?-Math.sign(k)*cos(m.rotation.y):1,
+    floor:d<24?footing(n,-m.rotation.y,m.position.y,isles[n.port]):null})
   }
  }
  for(let f of foes){
   let d=dist(f,S),m=f.model;m.visible=d<80
   if(!m.visible)continue
   if(!S.aboard&&mode==='play')duel(dt,f,S)
-  place(m,f);m.userData.animate(t,dt,{speed:f.walk||0,attack:f.wind>0?1-f.wind/.7:0,hurt:f.stun*4})
+  place(m,f);animateFoe(m,f,dt,d<25?footing(f,-m.rotation.y,m.position.y,isles[f.i]):null)
  }
  for(let f of enemies){
   let d=dist(S,f),m=f.model;m.visible=d<(f.boss?260:350)
@@ -881,8 +969,10 @@ function simulate(dt){
  if((S.weatherTime-=dt)<=0){S.weather=S.weather?0:Math.random()>.5?1:2;S.weatherTime=S.weather?38+Math.random()*38:95+Math.random()*110;toast(['Der Himmel klart auf.','Nebel zieht auf.','Gewitter im Anmarsch!'][S.weather])}
  if((events-=dt)<0)randomEvent()
  hurt=max(0,hurt-dt);invul=max(0,invul-dt);gunwait=max(0,gunwait-dt);attack=max(0,attack-dt);boost=max(0,boost-dt);roll=max(0,roll-dt);battle=max(0,battle-dt)
- if(impact&&attack<=.49*.58)contactHit()
- if(down('KeyF')||down('Mouse'))strike()
+ if(impact&&attack<=cuts[combo].duration*(1-cuts[combo].beat))contactHit()
+ bufferedCut=max(0,bufferedCut-dt);bufferedRoll=max(0,bufferedRoll-dt);riposte=max(0,riposte-dt)
+ if(bufferedRoll)dodge()
+ if(bufferedCut||down('KeyF')||down('Mouse'))strike()
  if(S.aboard&&!challenge&&!stroll)sail(dt)
  else onFoot(dt)
  shipsAI(dt);projectiles(dt)
@@ -1010,7 +1100,7 @@ function settings(){
  panel('Einstellungen','<label class="row">Grafik<select id="quality">'+['Sparsam','Ausgewogen','Automatisch','Hoch'].map((l,i)=>'<option value="'+i+'" '+(i===opts.quality?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+['master','music','sfx','sensitivity'].map((k,i)=>'<label class="row">'+['Gesamtlautstärke','Musik','Effekte & Umwelt','Mausempfindlichkeit'][i]+'<input type="range" min="'+(i===3?.2:0)+'" max="'+(i===3?2:1)+'" step=".05" id="'+k+'" value="'+opts[k]+'"></label>').join('')+choice('mute',opts.muted?'Ton einschalten':'Stummschalten',icon('sound'))+choice('full','Vollbild umschalten',icon('full'))+choice('credits','Mitwirkende & Lizenzen')+gold('back','Zurück'),'settings')
 }
 function help(){
- panel('Steuerung','<div class="split"><div><h3>An Land</h3>'+[['Bewegen · Schwimmen','W A S D'],['Sprinten','Shift'],['Springen · Klettern halten','Leertaste'],['Sprechen · Öffnen · An Bord','E'],['Säbelhieb','F / Linksklick'],['Ausweichen','Q'],['Blocken · rechtzeitig parieren','X'],['Beutel einsammeln','B'],['Obst essen','R']].map(([l,k])=>row(l,key(k))).join('')+'</div><div><h3>Auf See</h3>'+[['Fahrt · Rückwärts','W / S'],['Ruder legen','A / D'],['Deck erkunden · ans Ruder','G'],['Volle Segel','Shift'],['Kanonen · Zielautomatik','F / Linksklick'],['Entern · Von Bord','E'],['Rumpf reparieren','R'],['Kampfkamera ein / aus','C'],['Angeln · Haken einholen','T / B'],['Kamera drehen','Maus ziehen']].map(([l,k])=>row(l,key(k))).join('')+'</div></div><p>Sobald ein Schiff manövrierunfähig ist, stoppt das Dauerfeuer. Fahre auf 20 m heran und drücke E. Besiege die Besatzung und öffne beide Truhen. G bringt dich zurück. Mit einem weiteren Feuerbefehl versenkst du die Prise. B birgt Fässer in 33 m Reichweite.</p><p>Halte die rechte Maustaste gedrückt und ziehe zum Umsehen. Nutze das Mausrad zum Zoomen, an Land auch ← und → zum Drehen. Mit Umschalt + E springst du auch nahe der Küste direkt ins Wasser. Niedrige Felsen lassen sich mit gedrückter Leertaste erklimmen.</p><p>'+key('M')+' Seekarte &nbsp; '+key('I')+' Inventar &nbsp; '+key('J')+' Logbuch &nbsp; '+key('Esc')+' Pause &nbsp; '+key('H')+' Anzeigen ausblenden</p>'+gold('back','Zurück'),'help','wide')
+ panel('Steuerung','<div class="split"><div><h3>An Land</h3>'+[['Bewegen · Schwimmen','W A S D'],['Sprint · Schneller schwimmen','Shift'],['Sprunghöhe · Klettern halten','Leertaste'],['Sprechen · Öffnen · An Bord','E'],['Säbelkombination · Konter','F / Linksklick'],['Ausweichen','Q'],['Blocken · rechtzeitig parieren','X'],['Beutel einsammeln','B'],['Obst essen','R']].map(([l,k])=>row(l,key(k))).join('')+'</div><div><h3>Auf See</h3>'+[['Fahrt · Rückwärts','W / S'],['Ruder legen','A / D'],['Deck erkunden · ans Ruder','G'],['Volle Segel','Shift'],['Kanonen · Zielautomatik','F / Linksklick'],['Entern · Von Bord','E'],['Rumpf reparieren','R'],['Kampfkamera ein / aus','C'],['Angeln · Haken einholen','T / B'],['Kamera drehen','Maus ziehen']].map(([l,k])=>row(l,key(k))).join('')+'</div></div><p>Sobald ein Schiff manövrierunfähig ist, stoppt das Dauerfeuer. Fahre auf 20 m heran und drücke E. Besiege die Besatzung und öffne beide Truhen. G bringt dich zurück. Mit einem weiteren Feuerbefehl versenkst du die Prise. B birgt Fässer in 33 m Reichweite.</p><p>Halte die rechte Maustaste gedrückt und ziehe zum Umsehen. Nutze das Mausrad zum Zoomen, an Land auch ← und → zum Drehen. Mit Umschalt + E springst du auch nahe der Küste direkt ins Wasser. Niedrige Felsen lassen sich mit gedrückter Leertaste erklimmen.</p><p>'+key('M')+' Seekarte &nbsp; '+key('I')+' Inventar &nbsp; '+key('J')+' Logbuch &nbsp; '+key('Esc')+' Pause &nbsp; '+key('H')+' Anzeigen ausblenden</p>'+gold('back','Zurück'),'help','wide')
 }
 function mapView(){
  panel('Die vergessenen Meere','<div class="mapLayout"><canvas id="chart" width="1320" height="1060"></canvas><div class="chartTools"><h3>Kartenkurs</h3><div id="mapHint"></div><div class="scale"><button id="minus" aria-label="Verkleinern">−</button><b id="factor"></b><button id="plus" aria-label="Vergrößern">+</button></div><button class="choice" id="centerMap">Mein Standort</button><button class="choice" id="focusMap">Aufgabe zeigen</button><button class="choice" data-a="unmark">Markierung löschen</button><small>Zum Markieren klicken, zum Verschieben ziehen. Mausrad zum Zoomen.</small><h4>Legende</h4><small>Gold · Aufgabe<br>Türkis · Eigene Position<br>Rot · Gegner und Wegpunkt<br>Goldenes Schiff · Enterbereit<br>Fass · Bergungsgut</small></div></div>','map','wide')
@@ -1200,14 +1290,14 @@ addEventListener('keydown',e=>{
  if(code==='KeyB')hookAction()
  if(code==='KeyT')fish()
  if(code==='KeyH'){$('hud').hidden=hiddenUi=!hiddenUi}
- if(code==='KeyX'&&!roll&&!attack)parry=.26
+ if(code==='KeyX'&&!roll&&!attack&&!swimming&&!ladder)parry=.26
  if(code==='KeyF')autoHold=false
  if(code==='KeyC'&&S.aboard){follow=!follow;toast(follow?'Kampfkamera aktiv':'Kamera folgt dem Ruder')}
  if(code==='KeyE')interaction()?.run()
  if(code==='Space')actJump()
- if(code==='KeyQ')dodge()
+ if(code==='KeyQ'){bufferedRoll=.14;dodge()}
  if(code==='KeyR')heal()
- if(code==='KeyF')strike()
+ if(code==='KeyF')queueStrike()
 })
 addEventListener('keyup',e=>keys.delete(e.code))
 addEventListener('blur',()=>{keys.clear();drag=null;if(mode==='play')pause()})
@@ -1216,7 +1306,7 @@ $('view').oncontextmenu=e=>e.preventDefault()
 $('view').onpointerdown=e=>{
  if(mode!=='play')return
  $('view').setPointerCapture(e.pointerId)
- if(e.button===0){autoHold=false;keys.add('Mouse');strike()}
+ if(e.button===0){autoHold=false;keys.add('Mouse');queueStrike()}
  else drag=[e.clientX,e.clientY]
 }
 $('view').onpointermove=e=>{
@@ -1227,4 +1317,4 @@ $('view').onpointermove=e=>{
 }
 addEventListener('pointerup',e=>{drag=null;keys.delete('Mouse')})
 $('view').onwheel=e=>{if(mode==='play')zoom=clamp(zoom+e.deltaY*.001,.51,1.58)}
-if(DEBUG)globalThis.testgame={get state(){return S},get mode(){return mode},get data(){return {t,tour,grounded,mode,challenge:!!challenge,stroll:!!stroll,swimming,walk,air,landing,fall,roll,attack,climbing,stats:renderer?.info.render}},step:(count,dt=1/60)=>{for(let i=0;i<count&&mode==='play';i++){t+=dt;update(dt);animateWorld(dt);view(dt)}hud(dt)},render:()=>{instant=true;syncActor(.016);view(.016);render(.016)},isles,keys,get actors(){return {storySet,watch,seabed,hero,foes,npcs,enemies,trophies,challenge,stroll,vessel,hull}},tele(x,z,a=0){S.x=x;S.z=z;S.angle=face=a;if(S.aboard){S.boat.x=x;S.boat.z=z;S.boat.a=a}velocity=0;grounded=ground(S);instant=true},handle,interaction,close,save,hullClearance,boomLimit,deckClamp,independentDeck,ground,coast,quest,begin,board,heal,strike,progress,draw:()=>renderer.domElement.toDataURL(),cam:()=>cam}
+if(DEBUG)globalThis.testgame={get state(){return S},get mode(){return mode},get data(){return {t,tour,grounded,mode,challenge:!!challenge,stroll:!!stroll,swimming,walk,air,landing,fall,roll,attack,combo,metres,deckLift,climbing,stats:renderer?.info.render}},step:(count,dt=1/60)=>{for(let i=0;i<count&&mode==='play';i++){t+=dt;update(dt);animateWorld(dt);view(dt)}hud(dt)},render:()=>{instant=true;syncActor(.016);view(.016);render(.016)},isles,keys,get actors(){return {storySet,watch,seabed,hero,foes,npcs,enemies,trophies,challenge,stroll,vessel,hull}},tele(x,z,a=0){S.x=x;S.z=z;S.angle=face=a;if(S.aboard){S.boat.x=x;S.boat.z=z;S.boat.a=a}velocity=0;grounded=ground(S);instant=true},handle,interaction,close,save,hullClearance,boomLimit,deckClamp,independentDeck,ground,coast,quest,begin,board,heal,strike,progress,draw:()=>renderer.domElement.toDataURL(),cam:()=>cam}
