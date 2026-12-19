@@ -6,6 +6,16 @@ const route=[1,2,3]
 const valid=(x,a,b)=>Number.isFinite(x)&&x>=a&&x<=b
 function validState(r){
  if(!r||!r.boat)return false
+ const f=r.foe,hits=r.hit,s=r.salvo
+ if(f&&(!Number.isInteger(f.id)||!valid(f.x,-1220,1220)||!valid(f.z,-1220,1220)||!valid(f.yaw,-1e6,1e6)||!valid(f.wind,0,1)||!valid(f.walk,0,1)||!Number.isInteger(f.combo)||!valid(f.combo,0,5)))return false
+ if(hits&&(!Number.isInteger(hits.id)||!valid(hits.total,0,1000)))return false
+ if(s&&(!Number.isSafeInteger(s.n)||![s.x,s.z,s.tx,s.tz].every(v=>valid(v,-1350,1350))))return false
+ if(r.ride!=null&&(!valid(r.ride.x,-5,5)||!valid(r.ride.z,-8,8)||!valid(r.ride.a,-3.15,3.15)||!Number.isInteger(r.ride.tier)||!valid(r.ride.tier,0,2)))return false
+ if(r.gunSignal!=null&&(!Number.isSafeInteger(r.gunSignal)||!Number.isSafeInteger(r.repairSignal)))return false
+ if(r.nick!=null&&(typeof r.nick!=='string'||r.nick.length>16))return false
+ if(r.say!=null&&(typeof r.say.body!=='string'||r.say.body.length>160))return false
+ if(['beard','ornament','hairStyle','sword'].some((k,i)=>r[k]!=null&&(!Number.isInteger(r[k])||!valid(r[k],0,[3,3,2,2][i]))))return false
+ if(r.vt!=null&&!valid(r.vt,0,1e12))return false
  if(r.post!=null&&(!Number.isInteger(r.post.i)||!Number.isInteger(r.post.stage)||!valid(r.post.stage,0,4)))return false
  const h=r.hunt
  if(h&&(typeof h.active!=='boolean'||!Number.isInteger(h.fire)||!valid(h.fire,0,1e6)||!valid(h.damage,0,480)||!valid(h.elapsed,0,1e7)))return false
@@ -19,7 +29,7 @@ function validState(r){
 }
 const utf=new TextEncoder(),decoder=new TextDecoder()
 const hash=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',utf.encode(s)))
-export function online(read,changed,complete){
+export function online(read,changed,complete,receive){
  let peer=null,remote=null,room='',host=false,connected=false,status='',timer,loop,last=0,leg=0
  function stop(text=''){
   const old=peer
@@ -37,7 +47,7 @@ export function online(read,changed,complete){
   if(peer)return
   host=!input
   const secret=host?code():input,me=code()
-  let other='',outgoing=0,incoming=-1
+  let other='',outgoing=0,incoming=-1,next=0
   const p=peer=connect('wss://broker.hivemq.com:8884/mqtt',{reconnectPeriod:0,connectTimeout:14000,keepalive:25,clean:true,queueQoSZero:false})
   status='Verbindung wird aufgebaut …';changed(false)
   const fail=msg=>{if(p===peer)stop(msg)}
@@ -55,9 +65,11 @@ export function online(read,changed,complete){
      if(peer!==p||!p.connected)return
      if(connected&&performance.now()-last>25000)return lost()
      if(host&&!other)return
+     if(performance.now()<next)return
      const state=read(),target=isles[route[leg]]
      if(host&&target&&state.active&&remote?.active&&dist(state,target)<target.r+20&&dist(remote,target)<target.r+20)advance(leg+1)
      state.leg=leg
+     next=performance.now()+(state.active||state.say?66:340)
      const iv=crypto.getRandomValues(new Uint8Array(12))
      const data=utf.encode(JSON.stringify({from:me,to:other,seq:outgoing++,state}))
      const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:utf.encode(out)},key,data)
@@ -66,7 +78,7 @@ export function online(read,changed,complete){
      if(peer===p&&p.connected)p.publish(out,packet,{qos:0,retain:false})
     }
     p.on('message',async(name,packet)=>{
-     if(peer!==p||name!==dest||packet.length>1600||packet.length<30)return
+     if(peer!==p||name!==dest||packet.length>5500||packet.length<30)return
      let m
      try{
       const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:packet.subarray(0,12),additionalData:utf.encode(dest)},key,packet.subarray(12))
@@ -75,13 +87,14 @@ export function online(read,changed,complete){
      if(peer!==p||!m||typeof m.from!=='string'||m.from.length!==8||other&&other!==m.from||m.to!==me&&(!host||m.to!=='')||!Number.isSafeInteger(m.seq)||m.seq<=incoming||!validState(m.state))return
      last=performance.now();other=m.from;incoming=m.seq;remote=m.state
      if(!connected){clearTimeout(timer);connected=true;status='Verbunden';changed(true)}
+     receive(remote)
      if(!host&&remote.leg===leg+1)advance(remote.leg)
     })
     p.subscribe(dest,{qos:0},(err,granted)=>{
      if(peer!==p)return
      if(err||granted?.[0]?.qos===128)return lost()
      if(host){clearTimeout(timer);room=secret;status='Teile den Code nur mit deinem Mitspieler.';changed(false)}
-     loop=setInterval(()=>send().catch(lost),145)
+     loop=setInterval(()=>send().catch(lost),78)
     })
    }catch{lost()}
   })
@@ -89,3 +102,4 @@ export function online(read,changed,complete){
  return {start,stop,get room(){return room},get remote(){return remote},get status(){return status},
   get active(){return !!peer},get host(){return host},get connected(){return connected},get leg(){return leg},get target(){return isles[route[leg]]}}
 }
+

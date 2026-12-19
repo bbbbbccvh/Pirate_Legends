@@ -124,8 +124,9 @@ skins=[0xd28a5a,0xf3b982,0x8b4935,0x603627],hairs=[0x3c2125,0x8f3c23,0xe4ad55,0x
 presets=[[0,0,0,0],[2,1,2,1],[1,2,1,3],[5,1,3,0],[3,0,1,2],[4,1,0,1],[1,2,2,0]]
 const gold=0xffc64a,brass=0xcd7b31,paper=0xffedc4,black=0x1e1928,dark=0x38212a,leather=0x6a362b,copper=0xa2522d,pearl=0xfffbdf
 const variants=(id)=>id===0?0:1+(id-1)%6
-export function pirate({variant=0,coat,hat,skin,hair}={}){
+export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}={}){
   const id=variants(variant),[a,b,c,d]=presets[id]
+  if(id!==0){ornament=beard=undefined;hairStyle=0}
   coat=coat??a; hat=hat??b; skin=skin??c; hair=hair??d
   const sea=coats[coat%6],tan=skins[skin%4],locks=hairs[hair%4],
     trim=new T.Color(sea).multiplyScalar(1.7).getHex(),
@@ -137,7 +138,7 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     rib=coat===1?0x0b6a7c:0x852339
   const hero=new T.Group(),root=joint(hero),spine=joint(root),head=joint(spine,0,.59,-.017)
   const mane=joint(head,0,.153,.143)
-  mane.drape={size:.33,amount:.041,phase:.42}
+  mane.drape={size:hairStyle?.5:.33,amount:hairStyle?.078:.041,phase:.42}
   const tails=[],arms=[],legs=[]
   const hip=.887
   const W=broad?1.13:female?.94:1
@@ -340,10 +341,45 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
   loft(head,tan,[[.104,.026,.031,-.175],[.119,.05,.031,-.189],[.137,.034,.042,-.193],[.197,.02,.023,-.163],[.222,.016,.018,-.158]],7)
   const eyes=joint(head,0,.175,0)
   const patch=id===2||id===5
+  const antique=new T.Color(locks).multiplyScalar(.56).getHex()
+  if(ornament===1){
+    // The domed patch follows the curve of the temple. Keep its strap and
+    // stitching on the skull joint, independent of the eyelid animation.
+    const edge=(u,r)=>{
+      const a=TAU*u,x=.08+.066*sin(a)*r,y=.175+.055*cos(a)*r+.006*cos(2*a)*r
+      return [x,y,-.205+2.55*x*x-.018*(1-r)]
+    }
+    pipe(head,dark,.012,[[-.032,.257,-.185],[.026,.218,-.206],[.11,.185,-.172],[.16,.172,-.116],[.195,.145,-.057]],6)
+    grid(head,black,20,3,(u,v)=>edge(u,v),true)
+    pipe(head,leather,.007,Array.from({length:21},(_,i)=>edge(i/20,1)),5)
+    for(let i=0;i<10;i++){
+      const [x,y,z]=edge(i/10,.88)
+      gem(head,brass,x,y,z-.003,.0038,.0038,.003,4)
+    }
+    star(head,.076,.176,-.212,.032,gold)
+    gem(head,0x33cbd1,.076,.176,-.222,.009)
+  }
+  if(ornament===2){
+    gem(head,gold,-.033,.128,-.214,.013,.013,.009)
+    gem(head,0x33cbd1,-.034,.128,-.221,.008,.008,.005)
+  }
+  if(ornament===3){
+    // A split brow and a healed cut, with a pale raised ridge on one edge.
+    const cut=new T.Color(tan).multiply(new T.Color(0xa05455)).getHex()
+    const ridge=new T.Color(tan).lerp(new T.Color(0xffcd9c),.73).getHex()
+    pipe(head,cut,.009,[[.128,.261,-.14,0],[.104,.233,-.169],[.093,.204,-.184,.005]])
+    pipe(head,ridge,.004,[[.119,.255,-.151,0],[.097,.231,-.174],[.088,.212,-.181,0]])
+    pipe(head,cut,.009,[[.081,.152,-.171,.007],[.069,.134,-.175],[.059,.118,-.175],[.042,.089,-.177,0]])
+    pipe(head,ridge,.0045,[[.074,.147,-.178,0],[.062,.133,-.182],[.052,.114,-.181],[.044,.102,-.176,0]])
+    for(let i=0;i<2;i++){
+      const dx=i*.011,dy=i*.018
+      pipe(head,cut,.004,[[.057-dx,.151-dy,-.177,0],[.074-dx,.141-dy,-.174],[.091-dx,.133-dy,-.167,0]],4)
+    }
+  }
   pipe(head,black,.006,[[-.055,.084,-.167],[-.031,.076,-.176],[.033,.079,-.176],[.073,.099,-.158]],5)
   if(id===1||id===3||id===0)panel(head,pearl,[[[-.027,.073,-.178],[.046,.077,-.174]],[[-.043,.08,-.174],[.062,.092,-.164]]])
   if(patch)pipe(head,dark,.012,[[-.173,.095,-.057],[-.111,.182,-.159],[-.001,.239,-.176],[.166,.315,-.087]],5)
-  if(id===2||id===3||id===6||id===0){
+  if(id===2||id===3||id===6||id===0&&beard===undefined){
     // Goatee, twirled ends to the moustache. Old captain has a forked beard.
     const long=id===2
     if(id!==3)for(const s of [-1,1]){
@@ -354,10 +390,43 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     const f=id===0?.73:1
     for(const s of [-1,1])pipe(head,locks,.023,[[s*.003,.101,-.18,.014],[s*.036,.094,-.184,.028*f],[s*.081,.083,-.165,.02*f],[s*.134,.091,-.147,.013*f],[s*.16,.115,-.132,0]],7)
   }
+  if(beard>=1){
+    if(beard>=2){
+      loft(head,locks,[[-.054,0,0,-.116],[-.029,.073,.071,-.118],[.013,.115,.084,-.093],[.05,.145,.084,-.086],[.081,.148,.06,-.063],[.098,.124,.047,-.053]],14)
+      for(const s of [-1,1]){
+        pipe(head,locks,.038,[[s*.155,.134,-.056,.017],[s*.131,.063,-.098],[s*.072,.021,-.141,.053],[s*.033,-.027,-.17,.029],[s*.029,-.05,-.161,0]],8)
+        pipe(head,glint,.009,[[s*.139,.094,-.095,0],[s*.11,.048,-.142],[s*.068,.018,-.192,.006],[s*.052,-.015,-.186,0]],5)
+      }
+      if(beard===3)for(const s of [-1,1]){
+        // Alternating overlaps make the braid legible at portrait distance.
+        const x=s*.05
+        pipe(head,antique,.026,[[x,.024,-.158],[x,-.049,-.198,.032],[x,-.127,-.22,.021],[x,-.181,-.215,0]],7)
+        for(let i=0;i<5;i++){
+          const y=.004-i*.023,z=-.188-.007*i,q=(i%2?1:-1)*s
+          pipe(head,i%2?locks:glint,.017,[[x+.018*q,y+.014,z],[x,y,z-.022],[x-.017*q,y-.016,z-.011,.012]],6)
+        }
+        stripe(head,brass,-.116,.028,.029,.026,-.222,x)
+        stripe(head,gold,-.11,.029,.03,.008,-.222,x)
+        gem(head,0x33cbd1,x,-.119,-.25,.011,.011,.008,5)
+        pipe(head,locks,.017,[[x,-.127,-.217],[x,-.151,-.219,.023],[x+.021*s,-.183,-.214,0]],6)
+      }
+    }
+    for(const s of [-1,1]){
+      pipe(head,locks,.021,[[s*.003,.1,-.185,.013],[s*.033,.102,-.187,.023],[s*.077,.091,-.17],[s*.112,.09,-.15,.016],[s*.14,.111,-.133,.01],[s*.131,.123,-.134,0]],8)
+      pipe(head,glint,.004,[[s*.018,.108,-.203,0],[s*.054,.102,-.198],[s*.094,.094,-.179,0]],4)
+    }
+  }
   for(const s of [-1,1]){
     gem(head,warm,s*.178,.144,-.006,.049,.066,.044)
     gem(head,tan,s*.179,.155,-.018,.046,.057,.032)
-    if(s===1||female){
+    if(ornament===2){
+      const x=s*.212
+      gem(head,gold,x,.115,-.044,.019,.016,.013)
+      hoop(head,gold,x,.068,-.041,.044,.009)
+      hoop(head,brass,x,.066,-.042,.032,.004)
+      gem(head,gold,x,.027,-.044,.015)
+      gem(head,0x33cbd1,x,.008,-.045,.017,.028,.013,6)
+    }else if(ornament===undefined&&(s===1||female)){
       const ps=[]
       for(let j=0;j<=10;j++)ps.push([s*(.203+.032*cos(j*TAU/10)),.068+.045*sin(j*TAU/10),-.006])
       pipe(head,gold,.009,ps,4)
@@ -366,7 +435,7 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
     if(s===-1&&patch){
       gem(head,dark,-.079,.176,-.165,.069,.061,.023)
       star(head,-.079,.177,-.187,.029,gold)
-    }else{
+    }else if(!(s===1&&ornament===1)){
       const k=female?1.17:1
       gem(eyes,dark,s*.078,.178,-.154,.06,.036*k,.023,9)
       gem(eyes,paper,s*.077,.175,-.159,.053,.029*k,.024,9)
@@ -375,38 +444,71 @@ export function pirate({variant=0,coat,hat,skin,hair}={}){
       gem(eyes,pearl,s*.079-.009,.187,-.196,.008,.009,.005,5)
       gem(eyes,paper,s*.077+.01,.165,-.195,.003,.004,.004,4)
       pipe(eyes,dark,.004,[[s*.041,.193,-.166],[s*.083,.206,-.164],[s*.123,.194,-.139],[s*.136,.195,-.128,0]],4)
-      if(!female){
+      if(!female&&(!beard||id!==0)){
         for(let i=0;i<4;i++){
           const x=.091+.012*i,y=.086+.007*sin(i*1.9)
-          gem(head,warm,s*x,y,.41*x-.198,.005,.006,.003,4)
+          const v=(y-.055)/.057
+          const cheek=-.031+.022*v-(.137+.03*v)*Math.sqrt(1-(x/(.144+.022*v))**2)
+          gem(head,warm,s*x,y,id===0?cheek:.41*x-.198,.005,.006,.003,4)
         }
       }
       const browY=hostile?.201:.215
-      pipe(head,locks,.013,[[s*.018,browY,-.179,.01],[s*.062,.222,-.178,.018],[s*.111,.233,-.151,.017],[s*.146,.218,-.122,.003]],6)
+      if(s===1&&ornament===3){
+        pipe(head,locks,.013,[[.018,browY,-.179,.01],[.062,.222,-.178,.018],[.085,.229,-.167,.013]],6)
+        pipe(head,locks,.013,[[.115,.232,-.149,.013],[.146,.218,-.122,.003]],6)
+      }else pipe(head,locks,.013,[[s*.018,browY,-.179,.01],[s*.062,.222,-.178,.018],[s*.111,.233,-.151,.017],[s*.146,.218,-.122,.003]],6)
       pipe(head,warm,.006,[[s*.082,.116,-.162],[s*.123,.124,-.135],[s*.134,.137,-.112,0]],4)
     }
     // Pointed locks around the ears.
-    pipe(head,locks,.046,[[s*.142,.297,-.085,.062],[s*.157,.224,-.084,.041],[s*.155,.146,-.071,.029],[s*.168,.082,-.055,0]],7)
+    pipe(head,locks,.046,[[s*.142,.297,-.085,id===0?.034:.062],[s*.157,.224,-.084,.041],[s*.155,.146,-.071,.029],[s*.168,.082,-.055,0]],7)
     for(let i=0;i<3;i++){
       const dz=i*.056,x=.151+(i===1?.018:0)
-      pipe(head,i===1?glint:locks,.061,[[s*x,.284,dz],[s*(x+.006),.139,dz+.045],[s*(x+.037),.026+dz*.4,dz+.053,.042],[s*(x+.064),-.03+dz*.3,dz+.085,0]],7)
+      if(hairStyle===2){
+        pipe(head,i===1?glint:locks,.045,[[s*x,.26,dz],[s*x,.186,dz+.036],[s*.121,.126,dz+.079,.031],[s*.076,.141,dz+.103,0]],7)
+        continue
+      }
+      pipe(head,i===1?glint:locks,.061,[[s*x,.284,dz,id===0?.028:.061],[s*(x+.006),.139,dz+.045],[s*(x+.037),.026+dz*.4,dz+.053,.042],[s*(x+.064),-.03+dz*.3,dz+.085,0]],7)
     }
   }
   loft(head,locks,[[.065,.13,.115,.089],[.183,.186,.139,.07],[.303,.193,.18,.031],[.383,.151,.148,.014],[.411,0]],14)
-  // Wind-driven ponytail and leather binding.
-  const length=female?.398:.214
-  for(let i=-2;i<=2;i++){
-    const s=i*.047
-    pipe(mane,i%2?glint:locks,.053,[[s*.6,.066,.03],[s,-.035,.059],[s*1.1,-.114,.094,.049],[s*1.09,-length*.81,.095,.037],[s*1.44,-length+.048*sin(i*2),.124,0]],7)
-  }
-  for(let i=-1;i<=1;i++){
-    const x=i*.071
-    pipe(mane,glint,.012,[[x*.8,-.012,.12],[x*.75,-.088,.137],[x*.84,-length*.71,.144,.009],[x*1.29,-length-.014,.118,0]],5)
-  }
-  if(!hostile){
-    stripe(mane,leather,-.027,.128,.071,.052,.059)
-    stripe(mane,brass,-.004,.132,.076,.013,.06)
-    gem(mane,gold,0,-.026,.129,.026,.021,.012,6)
+  // The chosen silhouette, beads and loose kerchief share one wind deformation.
+  if(hairStyle===1){
+    for(let i=-4;i<=4;i++){
+      const x=.049*i,y=-.53+.037*sin(i*1.68)+.016*abs(i)
+      const z=.11-.0032*i*i
+      pipe(mane,i%2?locks:glint,.048,[[x*.76,.086,z-.081],[x,-.028,z-.047],[x+.014,-.152,z+.012,.05],[x-.017,-.243,z+.028,.056],[x+.01,-.365,z+.018,.046],[x*.97,y+.047,z+.074,.031],[x+.024,y,z+.065,0]],8)
+      pipe(mane,glint,.006,[[x,-.025,z,0],[x+.014,-.154,z+.061],[x-.012,-.24,z+.082],[x+.012,-.354,z+.062,0]],4)
+      if(i===-3||i===2){
+        stripe(mane,brass,-.361,.052,.054,.041,z+.022,x+.01)
+        stripe(mane,gold,-.347,.054,.056,.011,z+.022,x+.01)
+        gem(mane,0x33cbd1,x+.009,-.362,z+.076,.014,.014,.009,5)
+      }
+    }
+  }else if(hairStyle===2){
+    pipe(mane,locks,.084,[[0,.003,0,.137],[0,.055,.091,.091],[0,.095,.164,.067],[0,.075,.22,.072],[0,.005,.234,.073]],10)
+    for(let i=-2;i<=2;i++){
+      const x=.034*i,y=-.357+.042*cos(i*2)
+      pipe(mane,i%2?glint:locks,.039,[[x*.5,.087,.194],[x,.02,.243],[x+.022,-.076,.233,.045],[x+.057,-.201,.182,.047],[x+.067,y+.057,.225,.03],[x+.11,y,.243,0]],7)
+    }
+    stripe(mane,scarf,.035,.109,.081,.058,.235)
+    for(const y of [.01,.06])stripe(mane,gold,y,.11,.082,.009,.235)
+    gem(mane,brass,0,.035,.314,.029,.031,.013)
+    gem(mane,0x33cbd1,0,.035,.325,.019,.02,.009)
+  }else{
+    const length=female?.398:.214
+    for(let i=-2;i<=2;i++){
+      const s=i*.047
+      pipe(mane,i%2?glint:locks,.053,[[s*.6,.066,.03],[s,-.035,.059],[s*1.1,-.114,.094,.049],[s*1.09,-length*.81,.095,.037],[s*1.44,-length+.048*sin(i*2),.124,0]],7)
+    }
+    for(let i=-1;i<=1;i++){
+      const x=i*.071
+      pipe(mane,glint,.012,[[x*.8,-.012,.12],[x*.75,-.088,.137],[x*.84,-length*.71,.144,.009],[x*1.29,-length-.014,.118,0]],5)
+    }
+    if(!hostile){
+      stripe(mane,leather,-.027,.128,.071,.052,.059)
+      stripe(mane,brass,-.004,.132,.076,.013,.06)
+      gem(mane,gold,0,-.026,.129,.026,.021,.012,6)
+    }
   }
   // Silk kerchief and loose ties.
   loft(head,scarf,[[.248,.205,.211,.005],[.259,.218,.221,.006],[.299,.212,.216,.009],[.349,.214,.214,.009],[.367,.197,.191,.013],[.417,.153,.149,.01],[.444,.059,.059,.01],[.447,0]],16)
