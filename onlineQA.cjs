@@ -37,7 +37,8 @@ const assert=require('node:assert/strict')
    await p.locator('#crewLink').filter({hasText:/Verbunden/i}).waitFor({state:'visible'})
    await p.waitForFunction(()=>Number.isFinite(window.testgame.remote?.x)&&Number.isFinite(window.testgame.remote?.z))
   }))
-  console.log('PASS room connection, initial positions received')
+  await host.waitForFunction(()=>testgame.remote.coat!==testgame.state.coat&&testgame.remote.hat!==testgame.state.hat)
+  console.log('PASS room connection, distinct hats and coats')
   for(const [sender,peer,key] of [[host,guest,'d'],[guest,host,'a']]){
    const before=await peer.evaluate(()=>{const {x,z}=testgame.remote;return {x,z}})
    await sender.keyboard.down(key)
@@ -56,6 +57,36 @@ const assert=require('node:assert/strict')
   }
   assert.deepEqual(errors,[])
   console.log('PASS movement synchronised in both directions')
+  const full=await guest.evaluate(()=>{
+   const {remote:r,state:s}=testgame
+   testgame.tele(r.x+1.6,r.z)
+   const initial=s.hp
+   s.hp-=32
+   return initial
+  })
+  await host.waitForFunction(hp=>{
+   const {remote:r,state:s}=testgame
+   return r?.hp===hp-32&&Math.hypot(r.x-s.x,r.z-s.z)<3
+  },full)
+  await host.keyboard.press('v')
+  await guest.waitForFunction(hp=>testgame.state.hp===hp,full)
+  await guest.evaluate(()=>{testgame.state.hp-=4})
+  await host.waitForFunction(hp=>testgame.remote?.hp===hp-4,full)
+  await host.keyboard.press('m')
+  const chart=host.locator('#chart')
+  await chart.waitFor({state:'visible'})
+  const bounds=await chart.boundingBox()
+  await chart.click({position:{x:bounds.width*.56,y:bounds.height*.46}})
+  await guest.waitForFunction(()=>{
+   const pin=testgame.remote?.mark
+   return Number.isFinite(pin?.x)&&Number.isFinite(pin?.z)
+  })
+  const pin=await host.evaluate(()=>testgame.state.mark)
+  assert.deepEqual(await guest.evaluate(()=>testgame.remote.mark),pin)
+  await host.keyboard.press('Escape')
+  await host.waitForFunction(()=>testgame.mode==='play')
+  assert.equal(await guest.evaluate(()=>testgame.state.hp),full-4)
+  console.log('PASS nearby healing once and shared chart waypoint')
   for(const id of [1,2,3]){
    await Promise.all(pages.map((p,i)=>p.evaluate(([id,i])=>{
     const a=testgame.isles[id]

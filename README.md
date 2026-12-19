@@ -12,7 +12,11 @@
 2. Einer wählt **Raum erstellen** und teilt den achtstelligen Code privat mit der zweiten Person.
 3. Die zweite Person gibt den Code ein und klickt auf **Mit Code beitreten**. Ihr könnt über verschiedene Internetanschlüsse spielen.
 
-Der türkise Kristall kennzeichnet deinen Mitspieler. Der Pfeil neben der Entfernung zeigt in seine Richtung. Erreicht gemeinsam die Küsten von Port Azura, Flüsterklippe und Sonnenstufen. Für den ersten Abschluss erhält jeder 150 Gold und 90 EP. Mit **P** könnt ihr die Verbindung trennen.
+Der türkise Kristall kennzeichnet deinen Mitspieler. Der Pfeil neben der Entfernung zeigt in seine Richtung. Erreicht gemeinsam die Küsten von Port Azura, Flüsterklippe und Sonnenstufen. Für den ersten Abschluss erhält jeder 150 Gold und 90 EP.
+
+* **P** öffnet das Koop-Menü für Aussehen und Verbindung. Bei gleichem Mantel und Hut bekommt der Gast für die Sitzung einen anderen Look. Die gespeicherte Auswahl bleibt erhalten.
+* **M** zeigt den Mitspieler und seinen Wegpunkt in Violett. Über „Crew-Ziel übernehmen“ könnt ihr denselben Kurs setzen.
+* **V** heilt den Mitspieler innerhalb von acht Metern um bis zu 35 Lebenspunkte. Nach zwölf Sekunden ist die nächste Heilung möglich.
 
 Ihr seht die Bewegung und die Schiffe des anderen und teilt Tageszeit, Wetter und die Koop-Reise. Gegner, Kämpfe, Hauptgeschichte und Spielstände laufen pro Spieler getrennt. Der Onlinemodus überträgt verschlüsselte Spieldaten über den öffentlichen HiveMQ-Testserver. Seine Verfügbarkeit kann schwanken. Für das Einzelspiel ist kein Internet erforderlich.
 

@@ -36,13 +36,30 @@ let keys=new Set(),focus=new V(),camTarget=new V(),aim=new V(),dodgeDir=0,ready=
 const down=k=>keys.has(k),rank=()=>milestones.filter(v=>S.xp>=v).length-1,life=()=>100+S.skill[1]*20,armor=()=>130+S.tier*60+S.hull*35+(S.ending==='Hüter des Lichts'?80:0),pts=()=>rank()-S.skill.reduce((a,b)=>a+b,0)
 const titles=['Gestrandet','Freibeuter','Korsar','Kapitän','Seeheld','Legende','Flottenmeister','Admiral','Meeresfürst','Sternensegler']
 let catchGame=null
-let mate
+let mate,altLook=false,aid=0,received=0,nextAid=0,lastAid=0
+function look(){
+ return {coat:altLook?(S.coat+1)%6:S.coat,hat:altLook?(S.hat+1)%3:S.hat,hair:S.hair,skin:S.skin}
+}
+function teamLook(){
+ const r=crew.remote
+ const different=!!(r&&!crew.host&&r.coat===S.coat&&r.hat===S.hat)
+ if(different!==altLook){altLook=different;styleHero()}
+}
+function assist(){
+ const r=crew.remote
+ if(!r)return
+ if(!r.active||dist(S,r)>8)return toast('Geh bis auf 8 m an deinen Mitspieler heran.')
+ if(!r.maxHp||r.hp>=r.maxHp)return toast('Keine Heilung nötig.')
+ if(nextAid>performance.now())return toast('Heilung bereit in '+Math.ceil((nextAid-performance.now())/1000)+' s')
+ aid++;nextAid=performance.now()+12000;play('heal');toast('Hilfe gesendet · 35 Leben')
+}
 const crew=online(()=>{
  const p=hero.position,b=S.boat
  return {x:p.x,y:p.y,z:p.z,face,walk,swim:swimming,air,attack:attack?1-attack/cuts[combo].duration:0,combo,roll:roll?1-roll/.48:0,guard,
   helm:S.aboard&&!stroll&&!challenge,aboard:S.aboard&&!challenge,boat:{x:b.x,z:b.z,a:b.a},tier:S.tier,sail:S.sail,
-  coat:S.coat,hat:S.hat,hair:S.hair,skin:S.skin,clock:S.clock,weather:S.weather,active:mode==='play'}
+  ...look(),hp:S.hp,maxHp:life(),aid,mark:S.mark||null,clock:S.clock,weather:S.weather,active:mode==='play'}
 },joined=>{
+ aid=received=nextAid=lastAid=0;teamLook()
  if(joined){
   if(page==='online')close()
   toast('Verbunden · Gemeinsam nach Port Azura!',4)
@@ -61,7 +78,7 @@ function crewPanel(){
   (crew.room?'<div id="roomCode">'+crew.room+'</div>':'')+choice('leaveCrew',crew.connected?'Verbindung trennen':'Abbrechen'):
   choice('host','Raum erstellen','⚓')+'<input id="joinCode" maxlength="8" autocomplete="off" placeholder="Raumcode" aria-label="Raumcode">'+choice('join','Mit Code beitreten','➜')
  panel('Online-Koop','<p>Segelt zu zweit nach Port Azura, zur Flüsterklippe und zu den Sonnenstufen. Erreicht jede Küste gemeinsam für 150 Gold und 90 EP.</p>'+controls+
-  '<p id="netStatus">'+crew.status+'</p><p class="small">Verschlüsselte Spieldaten über den öffentlichen HiveMQ-Testserver. Teile den Code nur mit deinem Mitspieler. Story, Gegner und Spielstände bleiben getrennt. Mit P öffnest du dieses Menü wieder.</p>'+gold('close','Zurück zum Spiel'),'online')
+  choice('crewLook','Aussehen ändern','Mantel & Hut')+'<p id="netStatus">'+crew.status+'</p><p class="small">Verschlüsselte Spieldaten über den öffentlichen HiveMQ-Testserver. Teile den Code nur mit deinem Mitspieler. Story, Gegner und Spielstände bleiben getrennt. Mit P öffnest du dieses Menü wieder.</p>'+gold('close','Zurück zum Spiel'),'online')
 }
 async function openCrew(){
  if(!inGame){
@@ -123,7 +140,7 @@ const ground=p=>{let a=nearest(isles,p);return dist(p,a)>a.r*1.25?-4:a.env.heigh
 function place(o,p,y=ground(p)){o.position.set(p.x,y,p.z);return o}
 function styleHero(){
  if(hero){hero.removeFromParent();hero.userData.dispose()}
- hero=pirate({coat:S.coat,hat:S.hat,skin:S.skin,hair:S.hair});scene.add(hero)
+ hero=pirate(look());scene.add(hero)
 }
 function launchShip(){
  S.boat.scale=1+S.tier*.1
@@ -1102,12 +1119,19 @@ function loop(ms){
  else update(dt)
  if(crew.connected){
   const r=crew.remote
+  teamLook()
+  if(r?.aid>received){
+   received=r.aid
+   if(dist(S,r)<11&&performance.now()>=lastAid&&S.hp<life()){
+    lastAid=performance.now()+11000;S.hp=min(life(),S.hp+35);play('heal');toast('Dein Mitspieler hat dich geheilt!');save()
+   }
+  }
   mate.update(t,dt,r)
   if(r&&!crew.host){S.clock=r.clock;S.weather=r.weather}
   const link=$('crewLink'),q=crew.target
   link.hidden=false
   let bearing=r?wrap(az(S,r)-S.angle-orbit):0
-  link.textContent='Verbunden · P '+(r?'  '+'↑↗→↘↓↙←↖'[(Math.round(bearing*4/PI)+8)%8]+' '+Math.round(dist(S,r))+' m'+(r.active?'':' · Pause'):'')+
+  link.textContent='Verbunden · P '+(r?'  '+'↑↗→↘↓↙←↖'[(Math.round(bearing*4/PI)+8)%8]+' '+Math.round(dist(S,r))+' m'+(r.active?'':' · Pause')+(r.maxHp?' · ♥ '+r.hp+'/'+r.maxHp:'')+(r.hp<r.maxHp&&dist(S,r)<=8&&r.active?' · V '+(nextAid>ms?Math.ceil((nextAid-ms)/1000)+' s':'Heilen'):''):'')+
    (q?'\n'+(crew.leg+1)+'/3  '+q.name+' · '+Math.round(dist(S,q))+' m':'\nDrei Küsten ✓')
  }
  animateWorld(dt);updateParticles(dt);view(dt);render(dt)
@@ -1150,12 +1174,13 @@ function help(){
  panel('Steuerung','<div class="split"><div><h3>An Land</h3>'+[['Bewegen · Schwimmen','W A S D'],['Sprint · Schneller schwimmen','Shift'],['Sprunghöhe · Klettern halten','Leertaste'],['Sprechen · Öffnen · An Bord','E'],['Säbelkombination · Konter','F / Linksklick'],['Ausweichen','Q'],['Blocken · rechtzeitig parieren','X'],['Beutel einsammeln','B'],['Obst essen','R']].map(([l,k])=>row(l,key(k))).join('')+'</div><div><h3>Auf See</h3>'+[['Fahrt · Rückwärts','W / S'],['Ruder legen','A / D'],['Deck erkunden · ans Ruder','G'],['Volle Segel','Shift'],['Kanonen · Zielautomatik','F / Linksklick'],['Entern · Von Bord','E'],['Rumpf reparieren','R'],['Kampfkamera ein / aus','C'],['Angeln · Haken einholen','T / B'],['Kamera drehen','Maus ziehen']].map(([l,k])=>row(l,key(k))).join('')+'</div></div><p>Sobald ein Schiff manövrierunfähig ist, stoppt das Dauerfeuer. Fahre auf 20 m heran und drücke E. Besiege die Besatzung und öffne beide Truhen. G bringt dich zurück. Mit einem weiteren Feuerbefehl versenkst du die Prise. B birgt Fässer in 33 m Reichweite.</p><p>Halte die rechte Maustaste gedrückt und ziehe zum Umsehen. Nutze das Mausrad zum Zoomen, an Land auch ← und → zum Drehen. Mit Umschalt + E springst du auch nahe der Küste direkt ins Wasser. Niedrige Felsen lassen sich mit gedrückter Leertaste erklimmen.</p><p>'+key('M')+' Seekarte &nbsp; '+key('I')+' Inventar &nbsp; '+key('J')+' Logbuch &nbsp; '+key('Esc')+' Pause &nbsp; '+key('H')+' Anzeigen ausblenden</p>'+gold('back','Zurück'),'help','wide')
 }
 function mapView(){
- panel('Die vergessenen Meere','<div class="mapLayout"><canvas id="chart" width="1320" height="1060"></canvas><div class="chartTools"><h3>Kartenkurs</h3><div id="mapHint"></div><div class="scale"><button id="minus" aria-label="Verkleinern">−</button><b id="factor"></b><button id="plus" aria-label="Vergrößern">+</button></div><button class="choice" id="centerMap">Mein Standort</button><button class="choice" id="focusMap">Aufgabe zeigen</button><button class="choice" data-a="unmark">Markierung löschen</button><small>Zum Markieren klicken, zum Verschieben ziehen. Mausrad zum Zoomen.</small><h4>Legende</h4><small>Gold · Aufgabe<br>Türkis · Eigene Position<br>Rot · Gegner und Wegpunkt<br>Goldenes Schiff · Enterbereit<br>Fass · Bergungsgut</small></div></div>','map','wide')
+ panel('Die vergessenen Meere','<div class="mapLayout"><canvas id="chart" width="1320" height="1060"></canvas><div class="chartTools"><h3>Kartenkurs</h3><div id="mapHint"></div><div class="scale"><button id="minus" aria-label="Verkleinern">−</button><b id="factor"></b><button id="plus" aria-label="Vergrößern">+</button></div><button class="choice" id="centerMap">Mein Standort</button><button class="choice" id="focusMap">Aufgabe zeigen</button>'+(crew.connected?'<button class="choice" id="mateMap">Crew zeigen · Violett</button><button class="choice" id="matePin">Crew-Ziel übernehmen</button>':'')+'<button class="choice" data-a="unmark">Markierung löschen</button><small>Zum Markieren klicken, zum Verschieben ziehen. Mausrad zum Zoomen.</small><h4>Legende</h4><small>Gold · Aufgabe<br>Türkis · Eigene Position<br>Rot · Gegner und Wegpunkt<br>Goldenes Schiff · Enterbereit<br>Fass · Bergungsgut</small></div></div>','map','wide')
  let canvas=$('chart'),view={x:0,z:0,zoom:1},pin,dragMap
  function redraw(){
   let lim=1195*(1-1/view.zoom)
   view.x=clamp(view.x,-lim,lim);view.z=clamp(view.z,-lim,lim)
-  pin=drawMap(canvas,{...S,mapExtras:storySet.extras()},quest(),enemies,view)
+  if($('matePin'))$('matePin').disabled=!crew.remote?.mark
+  pin=drawMap(canvas,{...S,mate:crew.remote,mapExtras:storySet.extras()},quest(),enemies,view)
   $('factor').textContent=view.zoom+'×'
   $('mapHint').textContent=S.mark?'Wegpunkt · '+Math.round(dist(S,S.mark))+' m':S.visit.length+' / '+isles.length+' Inseln'
  }
@@ -1166,6 +1191,12 @@ function mapView(){
  }
  $('minus').onclick=()=>zoomAt(-1);$('plus').onclick=()=>zoomAt(1)
  $('centerMap').onclick=()=>center(S,3);$('focusMap').onclick=()=>center(quest()||S,3)
+ if($('mateMap')){
+  $('mateMap').onclick=()=>center(crew.remote||S,4)
+  $('matePin').onclick=()=>{if(crew.remote?.mark){S.mark={x:crew.remote.mark.x,z:crew.remote.mark.z};save();center(S.mark,3)}}
+  const refresh=()=>{if(canvas.isConnected){if(!dragMap)redraw();setTimeout(refresh,600)}}
+  setTimeout(refresh,600)
+ }
  canvas.onwheel=e=>{e.preventDefault();zoomAt(e.deltaY<0?1:-1,pin(e)||view)}
  canvas.onpointerdown=e=>{dragMap={x:e.clientX,y:e.clientY,v:{...view}};canvas.setPointerCapture(e.pointerId)}
  canvas.onpointermove=e=>{
@@ -1267,6 +1298,7 @@ function yard(){
 
 
 function handle(a){
+ if(a==='crewLook')return journal('look')
  if(a==='online')return openCrew()
  if(a==='host')return crew.start('')
  if(a==='join'){
@@ -1341,6 +1373,7 @@ addEventListener('keydown',e=>{
  if(mode!=='play')return
  if(['Space','ArrowLeft','ArrowRight'].includes(code))e.preventDefault()
  keys.add(code)
+ if(code==='KeyV'&&crew.connected)return assist()
  if(code==='KeyP')return crewPanel()
  if(code==='KeyG')challenge?leaveDeck():independentDeck()
  if(code==='KeyB')hookAction()

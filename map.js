@@ -286,7 +286,7 @@ export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
    }else circle(0,0,7,'#ffd56d','#59351a',3)
   },k)
  }
- for(const p of [player,state.mark,goal])if(p)mark(p,23)
+ for(const p of [player,state.mark,goal,state.mate,state.mate?.mark])if(p)mark(p,23)
  // Labels are assigned individually with collision costs against all visible
  // symbols and previously placed text. Centrally grouped isles need offsets.
  function place({x,y,r,title,color,priority,visited,port,beast}){
@@ -320,6 +320,17 @@ export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
   path('M0 0L-14 -20Q-21 -37 0 -42Q21 -37 14 -20Z','#bc261b',cream,3.4);
   circle(0,-27,6,cream,null)
  });
+ if(state.mate){
+  const r=state.mate,p=r.mark,violet='#7034be'
+  if(p)at(X(p.x),Y(p.z),()=>{
+   path('M0 0V-55M0 -54L36 -43L0 -29Z',violet,cream,6)
+   path('M0 0V-55M0 -54L36 -43L0 -29Z',violet,ink,2)
+  })
+  at(X(r.x),Y(r.z),()=>{
+   circle(0,0,28,null,violet,5)
+   path([0,-31,17,17,0,9,-17,17],violet,cream,4)
+  },1,r.face)
+ }
  at(X(player.x),Y(player.z),()=>{
   const arrow=[0,-26,16,16,0,9,-16,16];
   path(arrow,'#07d6da',cream,9);path(arrow,'#0fcace','#082e36',4);
