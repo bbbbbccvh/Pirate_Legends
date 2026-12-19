@@ -1,4 +1,4 @@
-import {isles,beasts,factions} from './world.js';
+import {isles,beasts,factions,fortIds} from './world.js';
 const W=1320,H=1060,U=.49,V=.4,TAU=Math.PI*2;
 const {sin,cos,hypot,min,max,abs}=Math
 const ink='#442b20',wine='#932d21',cream='#ffefbc',blue='#074f59';
@@ -320,6 +320,15 @@ export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
   path('M0 0L-14 -20Q-21 -37 0 -42Q21 -37 14 -20Z','#bc261b',cream,3.4);
   circle(0,-27,6,cream,null)
  });
+ if(state.forts)for(const id of fortIds){
+  const a=isles[id],owned=state.forts[id]?.stage===4
+  const x=X(a.x),y=Y(a.z+a.r*.37)
+  if(inside(x,y))at(x,y,()=>{
+   const color=owned?'#08756f':'#a32a22'
+   circle(0,0,20,color,cream,3)
+   path('M-13 11V-10H-9V-5H-5V-10H0V-5H5V-10H9V-5H13V11H4V5A4 4 0 0 0-4 5V11Z',cream,null)
+  },.94+zoom*.06)
+ }
  if(state.mate){
   const r=state.mate,p=r.mark,violet='#7034be'
   if(p)at(X(p.x),Y(p.z),()=>{

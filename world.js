@@ -32,6 +32,7 @@ export const isles=[
 ['Rotsand',950,-401,60,'port',2],
 ['Scherbenkap',746,-851,53,'wild',2]
 ].map(([name,x,z,r,kind,f],i)=>({name,x,z,r,kind,f,seed:117+i*139,i}))
+export const fortIds=[9,12,17,21,24,28,31]
 export const factions=['Freie Küste','Dornbund','Rote Flotte']
 export const beasts=[{x:-144,z:-435,name:'Orvo, der Tiefenkönig',hp:360},{x:284,z:402,name:'Syrra, die Jadewyrmin',hp:540}]
 export const ports=[1,4,10,16,20,25,30], ships=['Seeschwalbe','Abendrot','Kronenbrecher']
@@ -66,4 +67,3 @@ export function nearest(list,p,filter=()=>true){
  let d=1e9,b;for(let a of list)if(filter(a)&&dist(p,a)<d){b=a;d=dist(p,a)}return b
 }
 export const tide=(x,z,t)=>.115*Math.sin(x*.49+z*.22+t*1.52)+.088*Math.sin(z*.73-t*1.19)+.047*Math.sin(x*.94+z*.41-t*1.97)
-

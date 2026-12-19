@@ -18,7 +18,21 @@ Der türkise Kristall kennzeichnet deinen Mitspieler. Der Pfeil neben der Entfer
 * **M** zeigt den Mitspieler und seinen Wegpunkt in Violett. Über „Crew-Ziel übernehmen“ könnt ihr denselben Kurs setzen.
 * **V** heilt den Mitspieler innerhalb von acht Metern um bis zu 35 Lebenspunkte. Nach zwölf Sekunden ist die nächste Heilung möglich.
 
-Ihr seht die Bewegung und die Schiffe des anderen und teilt Tageszeit, Wetter und die Koop-Reise. Gegner, Kämpfe, Hauptgeschichte und Spielstände laufen pro Spieler getrennt. Der Onlinemodus überträgt verschlüsselte Spieldaten über den öffentlichen HiveMQ-Testserver. Seine Verfügbarkeit kann schwanken. Für das Einzelspiel ist kein Internet erforderlich.
+Ihr teilt Tageszeit, Wetter, die Koop-Reise, die Jagd auf die Korallenkrone und den Fortschritt bei gemeinsamen Festungsangriffen. Bei gleicher Segelfarbe erhält der Gast während der Sitzung eine andere Farbe. Hauptgeschichte, übrige Gegner und Spielstände laufen pro Spieler getrennt. Der Onlinemodus überträgt verschlüsselte Spieldaten über den öffentlichen HiveMQ-Testserver. Seine Verfügbarkeit kann schwanken. Für das Einzelspiel ist kein Internet erforderlich.
+
+### Die Korallenkrone
+
+Wählt nach dem Beitritt **P → Korallenkrone jagen**. Segelt mit euren Schiffen zum Riff östlich vom Möwenstrand. Unter 96 m zielen die Kanonen automatisch auf die Riesenkrabbe. Feuert mit **F** und haltet euch beim Aufladen der Scheren in Bewegung. Unter halber Gesundheit verschießt sie drei Geschosse auf einmal. Beide Schiffe müssen einen Treffer landen. Bei eurem ersten Sieg erhält jeder 220 Gold, 120 EP und zwei Mondperlen.
+
+## Sieben Festungen
+
+Öffne **M → Festungen**. Jeder Klick setzt den Kurs zur nächsten Burg. Rot kennzeichnet feindliche Festungen, Türkis zeigt deine Gebiete. Du findest sie auf Korallengärten, Haifischbucht, Weißgrat, Aschenzahn, Grünwasser, Goldrücken und Scherbenkap.
+
+1. Weiche den Küstenkanonen aus und lege an. Betritt die Festung von Süden.
+2. Besiege Torwache, Hofwache und Kommandant. Mit **B** kannst du ihre Beutel bergen und mit **R** Obst zum Heilen essen.
+3. Hisse im Innenhof mit **E** deine Flagge. Für eine gemeinsame Eroberung bleibt beide im Hof, bis die Flaggen auf beiden Geräten gewechselt haben.
+
+Du erhältst 180 Gold und 100 EP. Die eroberte Festung stellt das Feuer ein. Während du spielst, sammelt ihre Kasse alle sechs Sekunden ein Goldstück bis zu einem Vorrat von 100. Hole es im Innenhof mit **E** ab. Besitz und Guthaben bleiben im Spielstand erhalten.
 
 ## Aufbruch
 
@@ -59,3 +73,4 @@ Zum Spielen genügt die Datei oben. Für die Entwicklung brauchst du Node.js und
 - `npm run build` erzeugt die eigenständige `index.html`.
 - `npm test` erzeugt die lokale Testversion und prüft Bewegung, Rumpfkollisionen, die Kampagne, Kämpfe, Beute, Kartenfunktionen und Spielstände. Die Tests kürzen einige Reisewege ab.
 - `npm run test:release` baut die Spielversion und prüft offline Intro, erste Truhe, Karte und Laden des Spielstands.
+- `npm run test:online` prüft mit zwei Browserprofilen den Raumbeitritt, Outfits, gemeinsame Kartenpunkte, Heilung, die Reise, die Korallenkrone und eine gemeinsame Eroberung.

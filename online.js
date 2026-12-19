@@ -6,6 +6,9 @@ const route=[1,2,3]
 const valid=(x,a,b)=>Number.isFinite(x)&&x>=a&&x<=b
 function validState(r){
  if(!r||!r.boat)return false
+ if(r.post!=null&&(!Number.isInteger(r.post.i)||!Number.isInteger(r.post.stage)||!valid(r.post.stage,0,4)))return false
+ const h=r.hunt
+ if(h&&(typeof h.active!=='boolean'||!Number.isInteger(h.fire)||!valid(h.fire,0,1e6)||!valid(h.damage,0,480)||!valid(h.elapsed,0,1e7)))return false
  if(r.mark!=null&&(!valid(r.mark.x,-1195,1195)||!valid(r.mark.z,-1195,1195)))return false
  if(r.aid!=null&&(!Number.isSafeInteger(r.aid)||!valid(r.hp,0,500)||!valid(r.maxHp,1,500)))return false
  return ['x','z'].every(k=>valid(r[k],-1220,1220)&&valid(r.boat[k],-1220,1220))&&

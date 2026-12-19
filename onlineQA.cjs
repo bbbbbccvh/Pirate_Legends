@@ -97,6 +97,55 @@ const assert=require('node:assert/strict')
   for(const p of pages)assert((await p.evaluate(()=>testgame.state.gold))>=170)
   assert.deepEqual(errors,[])
   console.log('PASS three shared destinations and rewards')
+  await host.keyboard.press('p')
+  await host.click('[data-a=hunt]')
+  await Promise.all(pages.map(p=>p.waitForFunction(()=>testgame.hunt?.active&&testgame.mode==='play')))
+  const beforeHunt=await Promise.all(pages.map((p,i)=>p.evaluate(i=>{
+   const g=testgame,s=g.state,b=s.boat,target=g.hunt
+   g.tele(b.x+5.4,b.z);g.step(3)
+   const action=g.interaction()
+   if(!action?.label.includes('An Bord'))throw Error('Boarding failed: '+action?.label)
+   action.run();g.step(2)
+   if(!s.aboard)throw Error('Not at helm')
+   const dx=i?19:-19
+   g.tele(target.x+dx,target.z+24,Math.atan2(-dx,24));g.step(3)
+   return {gold:s.gold,pearls:s.pearls}
+  },i)))
+  await host.waitForFunction(()=>testgame.remote?.helm&&testgame.remote.sail!==testgame.state.sail)
+  await Promise.all(pages.map(p=>p.keyboard.down('f')))
+  try{
+   await Promise.all(pages.map(p=>p.waitForFunction(()=>{
+    const g=testgame
+    return g.hunt.damage>0&&g.remote?.hunt?.damage>0&&g.hunt.hp<g.hunt.maxhp
+   })))
+   await Promise.all(pages.map(p=>p.waitForFunction(()=>testgame.state.crownWon===true)))
+  }finally{await Promise.all(pages.map(p=>p.keyboard.up('f')))}
+  for(const [i,p] of pages.entries()){
+   const after=await p.evaluate(()=>({gold:testgame.state.gold,pearls:testgame.state.pearls}))
+   assert(after.gold-beforeHunt[i].gold>=200&&after.pearls-beforeHunt[i].pearls>=2,'missing shared boss reward')
+  }
+  assert.deepEqual(errors,[])
+  console.log('PASS distinct sails, shared damage and both crown rewards')
+  await Promise.all(pages.map((p,i)=>p.evaluate(i=>{
+   const g=testgame,a=g.isles[12]
+   g.tele(a.x,a.z+a.r+10);g.step(2)
+   g.interaction().run();g.step(3)
+   g.tele(a.x+(i?3:0),a.z+.37*a.r+(i?0:10));g.step(4)
+  },i)))
+  await host.evaluate(()=>{
+   const g=testgame,s=g.state,K=g.keys,a=g.isles[12]
+   K.add('KeyF')
+   for(let j=0;j<800&&s.forts[12].stage<3;j++){
+    if(s.z>a.z+.37*a.r+.72)K.add('KeyW');else K.delete('KeyW')
+    g.step(1,1/45)
+   }
+   K.clear();g.step(16)
+   if(s.forts[12].stage!==3)throw Error('Guards survived')
+   g.interaction().run()
+  })
+  await Promise.all(pages.map(p=>p.waitForFunction(()=>testgame.state.forts[12].stage===4)))
+  console.log('PASS co-op fort conquest')
+  assert.deepEqual(errors,[])
  }catch(error){
   for(const page of pages)console.error(await page.evaluate(()=>({
    mode:window.testgame?.mode,

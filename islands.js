@@ -1,4 +1,6 @@
 import * as T from "three";
+import {fortIds} from './world.js'
+import {fortress} from './fortmodel.js'
 
 // Compact hand-built scenery meshes. Colours on the vertices carry local light
 // and edge highlights, overlaid with a tile of dry brush marks.
@@ -274,6 +276,7 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
  const caps=frost?[0xeaffff,0xd4edff,0xd3f9ff]:ember?[0x583842,0x4c3a3b,0x44333b]:mesa?[0xf5b262,0xe68c47,0xf1954b]:delta?[0x438343,0x53a04f,0x6ba32a]:[0x96bf41,0x9cc73f,0x89b842];
  const crystal=ember?0xff4821:frost?0x5ce8ff:delta?0x49ff83:mesa?0xffbd36:0x45ffec;
  function radius(x,z){let a=Math.atan2(x,z);return r*(1+(.062*sin(a*5+phase)+.055*cos(a*3+phase)+.025*sin(a*9+phase)) * smooth(2,12,Math.abs(x)))}
+ const fortified=fortIds.includes(i),fortZ=.37*r
  function terrain(x,z){
   const d=Math.hypot(x,z)/radius(x,z);
   const margin=(1-d)*r, s=Math.abs(x);
@@ -281,7 +284,9 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
   const path= smooth(3,8,s);
   const undulate=sin(.4*x+z*.13)*cos(.46*z-x*.19)*.17+.12*sin(x*.93+z*.55);
   const beach=margin<0 ? Math.max(-4,margin*.43) : (1-Math.exp(-margin*.16)) * 1.53;
-  return beach+smooth(.84,.46,d)*(port?.55:1)+hill+(undulate*path+.06*cos(z*.4))*smooth(1,.8,d);
+  const level=beach+smooth(.84,.46,d)*(port?.55:1)+hill+(undulate*path+.06*cos(z*.4))*smooth(1,.8,d)
+  const pad=fortified?1-smooth(0,5,Math.max(s-9.6,Math.abs(z-fortZ)-6.65)):0
+  return level+(2.39-level)*pad
  }
  function collide(x,z,rad,h){colliders.push({x,z,r:rad,h})}
  // The render mesh and walk surface use identical piecewise linear interpolation.
@@ -328,7 +333,7 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
   return u+v<=1?a+(b-a)*v+(d-a)*u:c+(b-c)*(1-u)+(d-c)*(1-v);
  }
  let tower=null;
- const used=(x,z,rr=0)=>colliders.some(p=>(x-p.x)**2+(z-p.z)**2<(rr+p.r)**2)||
+ const used=(x,z,rr=0)=>fortified&&Math.abs(x)<10+rr&&Math.abs(z-fortZ)<7+rr||colliders.some(p=>(x-p.x)**2+(z-p.z)**2<(rr+p.r)**2)||
   (tower && Math.abs(x-tower.x)<3.15+1.3*rr && z>tower.z-5.8-rr && z<tower.z+5.4+rr);
  // Broken basalt and sun-bleached limestone. Rings taper and shift independently.
  const basalt=strata|| (volcanic?[0x544557,0x443d52,0x534560]:jade?[0x697f6c,0x538077,0x82a088]:[0x675870,0x806573,0x666478,0x796a77,0x8e7478]),sandstone=frost?[0x7bb5c7,0xaedfd9,0x7caff1]:strata||[0xb88163,0xac7664,0xa26d5b,0xc08d6b];
@@ -949,7 +954,7 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
      for(let q=0;q<7;q++)land.box(x,y+q*1.1+.36,z,2.5-q*.11,1.04,2.53-q*.11,pick(region?[stone,tint(stone,1.3),tint(stone,.85)]:jade?[stone,0xa0a579,0x80916a]:[stone,0xb38a5d,0xc4905d,0xb9844d]));
      land.box(x,y+6.85,z,2.7,.32,2.7,teal);land.box(x,y+7.13,z,2.99,.23,2.99,gold);
      land.box(x,y+7.52,z,3.43,.57,3.13,stone);land.box(x,y+.35,z,3.3,1.2,3.3,stone);
-     
+
      for(let j=0;j<4;j++)for(let side of [-1,1]){
 
        if((j+1+i)%2!==0)continue;
@@ -1157,6 +1162,13 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
       }
     }
   }
+ }
+ let fort=null
+ if(fortified){
+  fort=fortress(i)
+  fort.position.set(0,height(0,fortZ),fortZ)
+  group.add(fort)
+  for(const c of fort.userData.blocks)collide(c.x,fortZ+c.z,c.r,c.h)
  }
  // Navigation lookouts. All coordinates refer to the centre of the bottom rung.
  // Reserve the landing and approach before placing the surrounding vegetation.
@@ -1488,7 +1500,7 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
    prev=next
  }
  // Keep the main skyline at a distance while hiding leaf litter and house trim.
- 
+
  for(const c of colliders){
    fillGround(c.x,c.z,c.r*1.29+.88,c.r*1.29+.8,.65);
  }
@@ -1508,7 +1520,5 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
    if(port&&Math.abs(Math.abs(x)-9)<1.56&&z>=r*.765-.26&&z<r+3)return Math.max(h,1.076);
    return h
  }
- return {group,height:walkHeight,colliders,tower,lamps,animate(t){wind.value=t}};
+ return {group,height:walkHeight,colliders,tower,lamps,fort,animate(t){wind.value=t}};
 }
-
-
