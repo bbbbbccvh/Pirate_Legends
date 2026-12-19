@@ -129,3 +129,6 @@ pre{white-space:pre-wrap;font-size:12px;user-select:text}
 @media(max-width:850px){.mapLayout{grid-template-columns:1fr}.chartTools{max-width:85vw}.chartTools .choice{padding:.37em}#chart{max-width:min(100%,61vh)}}
 @media(max-width:1120px){#shortcuts,#inventoryKeys{gap:.65em;font-size:.81em}}
 
+#roomCode,#joinCode{font:700 1.6em var(--head);letter-spacing:.18em;color:#ffe1a0;text-align:center;padding:.5em;width:100%;background:#092932;border:1px solid #d5ac68;user-select:text}
+#netStatus{color:#8ef0de;min-height:1em}
+#crewLink{position:absolute;top:21%;left:2.5vw;background:#04202be0;border-left:3px solid #6ef1d8;color:#adffed;font-weight:bold;white-space:pre-line;line-height:1.45;padding:.55em 1em;text-shadow:1px 2px 3px #001825}

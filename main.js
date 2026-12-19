@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {online} from './online.js'
+import {createMate} from './mate.js'
 import {footing} from './footwork.js'
 import {cuts} from './dueling.js'
 import {motionEffects} from './motionfx.js'
@@ -34,6 +36,41 @@ let keys=new Set(),focus=new V(),camTarget=new V(),aim=new V(),dodgeDir=0,ready=
 const down=k=>keys.has(k),rank=()=>milestones.filter(v=>S.xp>=v).length-1,life=()=>100+S.skill[1]*20,armor=()=>130+S.tier*60+S.hull*35+(S.ending==='Hüter des Lichts'?80:0),pts=()=>rank()-S.skill.reduce((a,b)=>a+b,0)
 const titles=['Gestrandet','Freibeuter','Korsar','Kapitän','Seeheld','Legende','Flottenmeister','Admiral','Meeresfürst','Sternensegler']
 let catchGame=null
+let mate
+const crew=online(()=>{
+ const p=hero.position,b=S.boat
+ return {x:p.x,y:p.y,z:p.z,face,walk,swim:swimming,air,attack:attack?1-attack/cuts[combo].duration:0,combo,roll:roll?1-roll/.48:0,guard,
+  helm:S.aboard&&!stroll&&!challenge,aboard:S.aboard&&!challenge,boat:{x:b.x,z:b.z,a:b.a},tier:S.tier,sail:S.sail,
+  coat:S.coat,hat:S.hat,hair:S.hair,skin:S.skin,clock:S.clock,weather:S.weather,active:mode==='play'}
+},joined=>{
+ if(joined){
+  if(page==='online')close()
+  toast('Verbunden · Gemeinsam nach Port Azura!',4)
+ }else{
+  $('crewLink').hidden=true
+  mate?.update(0,0,null)
+  if(page==='online')crewPanel()
+  else if(inGame&&crew.status)toast(crew.status,4)
+ }
+},()=>{
+ if(!S.onlineRoute){S.onlineRoute=true;reward(150,90,'Drei Küsten · Koop-Reise geschafft');save()}
+ else toast('Drei Küsten · Koop-Reise geschafft!',5)
+})
+function crewPanel(){
+ const controls=crew.active?
+  (crew.room?'<div id="roomCode">'+crew.room+'</div>':'')+choice('leaveCrew',crew.connected?'Verbindung trennen':'Abbrechen'):
+  choice('host','Raum erstellen','⚓')+'<input id="joinCode" maxlength="8" autocomplete="off" placeholder="Raumcode" aria-label="Raumcode">'+choice('join','Mit Code beitreten','➜')
+ panel('Online-Koop','<p>Segelt zu zweit nach Port Azura, zur Flüsterklippe und zu den Sonnenstufen. Erreicht jede Küste gemeinsam für 150 Gold und 90 EP.</p>'+controls+
+  '<p id="netStatus">'+crew.status+'</p><p class="small">Verschlüsselte Spieldaten über den öffentlichen HiveMQ-Testserver. Teile den Code nur mit deinem Mitspieler. Story, Gegner und Spielstände bleiben getrennt. Mit P öffnest du dieses Menü wieder.</p>'+gold('close','Zurück zum Spiel'),'online')
+}
+async function openCrew(){
+ if(!inGame){
+  await begin(!slot)
+  if(mode==='intro')introEnd()
+  if(!inGame)return
+ }
+ crewPanel()
+}
 function setupStory(){
  storySet?.dispose()
  storySet=adventure({scene,S,enemies,trophies,watch,npcs,foes,spawn:spawnRaider,play,reward,toast,save,dialogue,panel,choice,close,burst,ground,wreck:flag=>seabed.sinking.find(d=>d.e.flag===flag&&!d.released)?.base})
@@ -98,7 +135,7 @@ function launchShip(){
   g.position.set(i===1?-1.27:1.26,hull.userData.deckY,i===2?-2.8:1.28);g.rotation.y=i===1?.83:-.83;vessel.add(g);return g
  })
 }
-const menuTitle=()=>{let m=$('menu');m.innerHTML=(slot?button('resume','Fortsetzen','sailing',true):'')+button('new','Neues Spiel',slot?'anchor':'sailing',!slot)+button('settings','Einstellungen','wheel')+button('help','Steuerung','book')}
+const menuTitle=()=>{let m=$('menu');m.innerHTML=(slot?button('resume','Fortsetzen','sailing',true):'')+button('new','Neues Spiel',slot?'anchor':'sailing',!slot)+button('online','Online-Koop','anchor')+button('settings','Einstellungen','wheel')+button('help','Steuerung','book')}
 function button(a,label,ic,primary=false){return '<button data-a="'+a+'" class="'+(primary?'primary':'')+'">'+icon(ic)+label+'</button>'}
 for(let i=0;i<41;i++){
  let n=document.createElement('i');n.style.cssText='left:'+Math.random()*100+'%;top:'+(37+Math.random()*75)+'%;animation-delay:-'+Math.random()*10+'s;animation-duration:'+(4+Math.random()*9)+'s';$('sparks').append(n)
@@ -131,7 +168,7 @@ async function begin(fresh){
   for(let i=0;i<3;i++){let p={x:-11+(i-1)*2,z:-27.5-(i-1)*2};isles[0].env.colliders.push({...p,r:2.1,h:4,base:0})}
   vessel=new T.Group;scene.add(vessel)
   initParticles()
-  effects=motionEffects(scene)
+  effects=motionEffects(scene);mate=createMate(scene)
   finalDraw=finish(scene,cam,renderer,isles)
   let sheet=document.createElement('canvas');sheet.width=sheet.height=128
   let ctx=sheet.getContext('2d'),g=ctx.createRadialGradient(64,64,5,64,64,63)
@@ -1063,6 +1100,16 @@ function loop(ms){
  t+=dt;quake=max(0,quake-dt*1.36)
  if(mode==='intro')intro(dt)
  else update(dt)
+ if(crew.connected){
+  const r=crew.remote
+  mate.update(t,dt,r)
+  if(r&&!crew.host){S.clock=r.clock;S.weather=r.weather}
+  const link=$('crewLink'),q=crew.target
+  link.hidden=false
+  let bearing=r?wrap(az(S,r)-S.angle-orbit):0
+  link.textContent='Verbunden · P '+(r?'  '+'↑↗→↘↓↙←↖'[(Math.round(bearing*4/PI)+8)%8]+' '+Math.round(dist(S,r))+' m'+(r.active?'':' · Pause'):'')+
+   (q?'\n'+(crew.leg+1)+'/3  '+q.name+' · '+Math.round(dist(S,q))+' m':'\nDrei Küsten ✓')
+ }
  animateWorld(dt);updateParticles(dt);view(dt);render(dt)
  if(mode==='play')hud(dt)
 }
@@ -1093,7 +1140,7 @@ function choice(id,name,cost='',disabled=false){
 function gold(id,name){return '<button class="goldBtn" data-a="'+id+'">'+name+'</button>'}
 function dialogue(name,text,ok='Weiter',who=''){panel(name,(who?'<h4>'+who+'</h4>':'')+'<p>'+text+'</p>'+gold('close',ok),'dialog','dialogue')}
 function pause(){
- panel('Ankerpause',row('Standort',nearest(isles,S).name+' · '+timeText())+choice('close','Weiterspielen',key('Esc'))+choice('map','Seekarte',key('M'))+choice('bag','Inventar & Logbuch',key('I'))+choice('settings','Einstellungen')+choice('help','Steuerung')+(!S.aboard?choice('summon','Schiff zur nächsten Küste rufen'):'')+choice('main','Speichern & zum Hauptmenü')+'<p class="small">'+(saving?'Automatischer Spielstand · lokal in diesem Browser':'Speichern ist nur in dieser Sitzung möglich.')+'</p>','pause')
+ panel('Ankerpause',row('Standort',nearest(isles,S).name+' · '+timeText())+choice('close','Weiterspielen',key('Esc'))+choice('online','Online-Koop',key('P'))+choice('map','Seekarte',key('M'))+choice('bag','Inventar & Logbuch',key('I'))+choice('settings','Einstellungen')+choice('help','Steuerung')+(!S.aboard?choice('summon','Schiff zur nächsten Küste rufen'):'')+choice('main','Speichern & zum Hauptmenü')+'<p class="small">'+(saving?'Automatischer Spielstand · lokal in diesem Browser':'Speichern ist nur in dieser Sitzung möglich.')+'</p>','pause')
 }
 function timeText(){return String(Math.floor(S.clock)).padStart(2,'0')+':'+String(Math.floor(60*(S.clock%1))).padStart(2,'0')+' Uhr'}
 function settings(){
@@ -1220,10 +1267,18 @@ function yard(){
 
 
 function handle(a){
+ if(a==='online')return openCrew()
+ if(a==='host')return crew.start('')
+ if(a==='join'){
+  const code=$('joinCode').value.trim().toUpperCase()
+  if(!/^[A-HJ-NP-Z2-9]{8}$/.test(code))return $('netStatus').textContent='Gib die acht Zeichen des Raumcodes ein.'
+  return crew.start(code)
+ }
+ if(a==='leaveCrew')return crew.stop()
  if(['rune','post','treaty','ending'].includes(page)&&a!=='close'&&a!=='back')return storySet.click(a)
  if(a==='new'){if(slot)return panel('Neue Reise', '<p>Eine neue Reise ersetzt deinen bisherigen Spielstand nach dem Intro.</p>'+choice('fresh','Neu beginnen')+choice('close','Abbrechen'),'new');return begin(true)}
  if(a==='fresh'||a==='resume')return begin(a==='fresh')
- if(a==='main'){save();inGame=false;close();mode='menu';$('title').hidden=false;$('hud').hidden=true;menuTitle();return}
+ if(a==='main'){crew.stop();save();inGame=false;close();mode='menu';$('title').hidden=false;$('hud').hidden=true;menuTitle();return}
  if(a==='close')return close()
  if(a==='back'){
   if(page==='credits')return settings()
@@ -1286,6 +1341,7 @@ addEventListener('keydown',e=>{
  if(mode!=='play')return
  if(['Space','ArrowLeft','ArrowRight'].includes(code))e.preventDefault()
  keys.add(code)
+ if(code==='KeyP')return crewPanel()
  if(code==='KeyG')challenge?leaveDeck():independentDeck()
  if(code==='KeyB')hookAction()
  if(code==='KeyT')fish()
@@ -1317,4 +1373,4 @@ $('view').onpointermove=e=>{
 }
 addEventListener('pointerup',e=>{drag=null;keys.delete('Mouse')})
 $('view').onwheel=e=>{if(mode==='play')zoom=clamp(zoom+e.deltaY*.001,.51,1.58)}
-if(DEBUG)globalThis.testgame={get state(){return S},get mode(){return mode},get data(){return {t,tour,grounded,mode,challenge:!!challenge,stroll:!!stroll,swimming,walk,air,landing,fall,roll,attack,combo,metres,deckLift,climbing,stats:renderer?.info.render}},step:(count,dt=1/60)=>{for(let i=0;i<count&&mode==='play';i++){t+=dt;update(dt);animateWorld(dt);view(dt)}hud(dt)},render:()=>{instant=true;syncActor(.016);view(.016);render(.016)},isles,keys,get actors(){return {storySet,watch,seabed,hero,foes,npcs,enemies,trophies,challenge,stroll,vessel,hull}},tele(x,z,a=0){S.x=x;S.z=z;S.angle=face=a;if(S.aboard){S.boat.x=x;S.boat.z=z;S.boat.a=a}velocity=0;grounded=ground(S);instant=true},handle,interaction,close,save,hullClearance,boomLimit,deckClamp,independentDeck,ground,coast,quest,begin,board,heal,strike,progress,draw:()=>renderer.domElement.toDataURL(),cam:()=>cam}
+if(DEBUG)globalThis.testgame={get remote(){return crew.remote},get state(){return S},get mode(){return mode},get data(){return {t,tour,grounded,mode,challenge:!!challenge,stroll:!!stroll,swimming,walk,air,landing,fall,roll,attack,combo,metres,deckLift,climbing,stats:renderer?.info.render}},step:(count,dt=1/60)=>{for(let i=0;i<count&&mode==='play';i++){t+=dt;update(dt);animateWorld(dt);view(dt)}hud(dt)},render:()=>{instant=true;syncActor(.016);view(.016);render(.016)},isles,keys,get actors(){return {storySet,watch,seabed,hero,foes,npcs,enemies,trophies,challenge,stroll,vessel,hull}},tele(x,z,a=0){S.x=x;S.z=z;S.angle=face=a;if(S.aboard){S.boat.x=x;S.boat.z=z;S.boat.a=a}velocity=0;grounded=ground(S);instant=true},handle,interaction,close,save,hullClearance,boomLimit,deckClamp,independentDeck,ground,coast,quest,begin,board,heal,strike,progress,draw:()=>renderer.domElement.toDataURL(),cam:()=>cam}

@@ -6,6 +6,16 @@
 
 ![Am Wrack mit Blick auf Port Azura](release.jpg)
 
+## Online-Koop für zwei Personen
+
+1. Öffnet beide die aktuelle `index.html`. Wählt **Online-Koop** oder drückt während des Spielens **P**.
+2. Einer wählt **Raum erstellen** und teilt den achtstelligen Code privat mit der zweiten Person.
+3. Die zweite Person gibt den Code ein und klickt auf **Mit Code beitreten**. Ihr könnt über verschiedene Internetanschlüsse spielen.
+
+Der türkise Kristall kennzeichnet deinen Mitspieler. Der Pfeil neben der Entfernung zeigt in seine Richtung. Erreicht gemeinsam die Küsten von Port Azura, Flüsterklippe und Sonnenstufen. Für den ersten Abschluss erhält jeder 150 Gold und 90 EP. Mit **P** könnt ihr die Verbindung trennen.
+
+Ihr seht die Bewegung und die Schiffe des anderen und teilt Tageszeit, Wetter und die Koop-Reise. Gegner, Kämpfe, Hauptgeschichte und Spielstände laufen pro Spieler getrennt. Der Onlinemodus überträgt verschlüsselte Spieldaten über den öffentlichen HiveMQ-Testserver. Seine Verfügbarkeit kann schwanken. Für das Einzelspiel ist kein Internet erforderlich.
+
 ## Aufbruch
 
 Öffne die Truhe am Wrack und segle zur Hafenstadt gegenüber. Mira Venn kennt den nächsten Teil der Geschichte. Die Welt umfasst 32 Inseln und sieben Häfen. Im zweiten Akt erwarten dich unter anderem ein Rennen durch acht Tore, Runenrätsel, die Jadewyrmin Syrra und zwei mögliche Enden.
