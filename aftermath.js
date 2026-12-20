@@ -80,15 +80,32 @@ export function aftermath(scene,state,play,burst,reward,got){
   let p=new V(e.x,1.3,e.z)
   burst(p,41,'foam');burst(p,33,'fire');burst(p,41,'smoke');play('boom')
  }
+ const taken=new Set()
+ function collect(ids){
+  for(const id of ids)taken.add(id)
+  for(const f of [...flotsam]){
+   if(!taken.has(f.p.uid))continue
+   if(haul?.f===f){haul=null;grapple.visible=cord.visible=false}
+   f.model.removeFromParent();cargo.splice(cargo.indexOf(f.p),1);flotsam.splice(flotsam.indexOf(f),1)
+  }
+ }
  function release(d){
   let {e,base}=d
+  let jId=0
+  function drop(...args){
+   const id=e.uid?e.uid*8+jId++:0
+   if(!taken.has(id)){
+    const p=scatter(...args)
+    if(id)p.uid=id
+   }
+  }
   if(e.boss){
-   for(let j=0;j<3;j++)scatter(e.x+cos(j*2.094)*5,e.z+sin(j*2.094)*5,2)
+   for(let j=0;j<3;j++)drop(e.x+cos(j*2.094)*5,e.z+sin(j*2.094)*5,2)
   }else{
    let n=d.scuttled?1:3+(e.i%3)
    for(let j=0;j<n;j++){
     let th=e.a+j*2.4,r=5.9+j*.63
-    scatter(e.x+cos(th)*r,e.z+sin(th)*r,j===0&&e.flag&&!e.sealTaken?3:j%3,j===0&&!e.sealTaken?e.flag:null)
+    drop(e.x+cos(th)*r,e.z+sin(th)*r,j===0&&e.flag&&!e.sealTaken?3:j%3,j===0&&!e.sealTaken?e.flag:null)
    }
    spars.push(base);drift(base)
   }
@@ -160,6 +177,7 @@ export function aftermath(scene,state,play,burst,reward,got){
   }
   pts.needsUpdate=true
   if(pull===1){
+   if(p.uid)taken.add(p.uid)
    model.removeFromParent();cargo.splice(cargo.indexOf(p),1);flotsam.splice(flotsam.indexOf(a.f),1)
    haul=null;grapple.visible=cord.visible=false;burst(origin,23,'gold')
    state.hauled=(state.hauled||0)+1
@@ -194,5 +212,5 @@ export function aftermath(scene,state,play,burst,reward,got){
  function commit(){
   for(let d of dying)if(!d.released){d.released=true;release(d)}
  }
- return {pending,landDeath,deckDeath,restore,showHold,scatter,sink,best,cast,update,commit,get haul(){return haul},get sinking(){return dying},dispose(){group.removeFromParent();cord.geometry.dispose();cord.material.dispose()}}
+ return {pending,taken:()=>[...taken].slice(-256),collect,landDeath,deckDeath,restore,showHold,scatter,sink,best,cast,update,commit,get haul(){return haul},get sinking(){return dying},dispose(){group.removeFromParent();cord.geometry.dispose();cord.material.dispose()}}
 }

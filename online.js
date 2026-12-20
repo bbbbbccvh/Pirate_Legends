@@ -1,15 +1,19 @@
+import {validSea} from './fleet.js'
 import {connect} from './mqtt-vendor.js'
 import {dist,isles} from './world.js'
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const code=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>alphabet[n%32]).join('')
 const route=[1,2,3]
 const valid=(x,a,b)=>Number.isFinite(x)&&x>=a&&x<=b
-function validState(r){
- if(!r||!r.boat)return false
- const f=r.foe,hits=r.hit,s=r.salvo
+function validState(r,host){
+ if(!r||!r.boat||!validSea(r.world,host))return false
+ const f=r.foe,hits=r.hit
+ if(f&&f.id<0&&(!valid(f.px,-6,6)||!valid(f.pz,-10,10)||!valid(f.dealt,0,1000)))return false
  if(f&&(!Number.isInteger(f.id)||!valid(f.x,-1220,1220)||!valid(f.z,-1220,1220)||!valid(f.yaw,-1e6,1e6)||!valid(f.wind,0,1)||!valid(f.walk,0,1)||!Number.isInteger(f.combo)||!valid(f.combo,0,5)))return false
  if(hits&&(!Number.isInteger(hits.id)||!valid(hits.total,0,1000)))return false
- if(s&&(!Number.isSafeInteger(s.n)||![s.x,s.z,s.tx,s.tz].every(v=>valid(v,-1350,1350))))return false
+ if(!Array.isArray(r.salvos)||r.salvos.length>3)return false
+ for(const s of r.salvos)if(!s||!Number.isInteger(s.tier)||!valid(s.tier,0,2)||!Number.isSafeInteger(s.n)||!Number.isSafeInteger(s.id)||!Number.isInteger(s.gun)||!valid(s.gun,0,3)||![s.x,s.z,s.tx,s.tz].every(v=>valid(v,-1350,1350)))return false
+ if(!valid(r.hull,0,500)||!valid(r.maxHull,1,500))return false
  if(r.ride!=null&&(!valid(r.ride.x,-5,5)||!valid(r.ride.z,-8,8)||!valid(r.ride.a,-3.15,3.15)||!Number.isInteger(r.ride.tier)||!valid(r.ride.tier,0,2)))return false
  if(r.gunSignal!=null&&(!Number.isSafeInteger(r.gunSignal)||!Number.isSafeInteger(r.repairSignal)))return false
  if(r.nick!=null&&(typeof r.nick!=='string'||r.nick.length>16))return false
@@ -58,7 +62,7 @@ export function online(read,changed,complete,receive){
   p.on('connect',async()=>{
    try{
     const key=await crypto.subtle.importKey('raw',await hash('seas-data-'+secret),'AES-GCM',false,['encrypt','decrypt'])
-    const topic='piratelegends/v1/'+Array.from((await hash('seas-room-'+secret)).slice(0,16),v=>v.toString(16).padStart(2,'0')).join('')+'/'
+    const topic='piratelegends/v2/'+Array.from((await hash('seas-room-'+secret)).slice(0,16),v=>v.toString(16).padStart(2,'0')).join('')+'/'
     const out=topic+(host?'a':'b'),dest=topic+(host?'b':'a')
     if(p!==peer)return
     async function send(){
@@ -69,7 +73,7 @@ export function online(read,changed,complete,receive){
      const state=read(),target=isles[route[leg]]
      if(host&&target&&state.active&&remote?.active&&dist(state,target)<target.r+20&&dist(remote,target)<target.r+20)advance(leg+1)
      state.leg=leg
-     next=performance.now()+(state.active||state.say?66:340)
+     next=performance.now()+(state.active||state.say||connected&&host?66:340)
      const iv=crypto.getRandomValues(new Uint8Array(12))
      const data=utf.encode(JSON.stringify({from:me,to:other,seq:outgoing++,state}))
      const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:utf.encode(out)},key,data)
@@ -78,13 +82,13 @@ export function online(read,changed,complete,receive){
      if(peer===p&&p.connected)p.publish(out,packet,{qos:0,retain:false})
     }
     p.on('message',async(name,packet)=>{
-     if(peer!==p||name!==dest||packet.length>5500||packet.length<30)return
+     if(peer!==p||name!==dest||packet.length>16000||packet.length<30)return
      let m
      try{
       const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:packet.subarray(0,12),additionalData:utf.encode(dest)},key,packet.subarray(12))
       m=JSON.parse(decoder.decode(data))
      }catch{return}
-     if(peer!==p||!m||typeof m.from!=='string'||m.from.length!==8||other&&other!==m.from||m.to!==me&&(!host||m.to!=='')||!Number.isSafeInteger(m.seq)||m.seq<=incoming||!validState(m.state))return
+     if(peer!==p||!m||typeof m.from!=='string'||m.from.length!==8||other&&other!==m.from||m.to!==me&&(!host||m.to!=='')||!Number.isSafeInteger(m.seq)||m.seq<=incoming||!validState(m.state,host))return
      last=performance.now();other=m.from;incoming=m.seq;remote=m.state
      if(!connected){clearTimeout(timer);connected=true;status='Verbunden';changed(true)}
      receive(remote)

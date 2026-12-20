@@ -3,7 +3,7 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
 const {pathToFileURL}=require('node:url')
-const file=pathToFileURL('test.html').href
+const file=pathToFileURL('game.local.html').href
 ;(async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true})
  const pages=[],errors=[]

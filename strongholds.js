@@ -50,6 +50,16 @@ export function strongholds({scene,S,foes,attachShade,place,reward,save,toast,pl
    p.state.stock-=gold;reward(gold,0,p.name)
   }}
  }
+ function merge(stages){
+  forts.forEach((p,i)=>{
+   const stage=stages[i]
+   while(p.state.stage<stage&&p.guard){
+    const f=p.guard
+    death(f);foes.splice(foes.indexOf(f),1);down(f)
+   }
+   if(stage===4&&p.state.stage===3)claim(p)
+  })
+ }
  function snapshot(){
   const p=near(24)
   return p&&performance.now()-p.change<18000?{i:p.i,stage:p.state.stage}:null
@@ -74,5 +84,5 @@ export function strongholds({scene,S,foes,attachShade,place,reward,save,toast,pl
    }
   }
  }
- return {near,forts,update,snapshot,action,down}
+ return {near,forts,update,merge,snapshot,action,down}
 }

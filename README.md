@@ -1,16 +1,24 @@
 # PIRATE LEGENDS – The Forgotten Seas
 
-**[Spiel als einzelne HTML-Datei herunterladen](https://github.com/bbbbbccvh/Pirate_Legends/raw/refs/heads/main/index.html)**
+**[Im Browser spielen](https://bbbbbccvh.github.io/Pirate_Legends/)** · **[Spiel als einzelne HTML-Datei herunterladen](https://github.com/bbbbbccvh/Pirate_Legends/raw/refs/heads/main/index.html)**
 
-Öffne die heruntergeladene `index.html` per Doppelklick in Chrome oder Edge. Liegt der Projektordner schon auf deinem Rechner, öffne direkt die `index.html` im Hauptordner. Das Spiel läuft offline. Für deinen bisherigen Spielstand nutze denselben Browser, dasselbe Profil und denselben Dateipfad. Das Spiel speichert automatisch im Browser.
+Öffne die heruntergeladene `index.html` per Doppelklick in Chrome oder Edge. Liegt der Projektordner schon auf deinem Rechner, öffne direkt die `index.html` im Hauptordner. Das Spiel läuft offline. Für deinen bisherigen Spielstand nutze denselben Browser, dasselbe Profil und denselben Dateipfad. Die Einzelspieler-Geschichte speichert automatisch im Browser.
 
 ![Am Wrack mit Blick auf Port Azura](release.jpg)
 
 ## Online-Koop für zwei Personen
 
-1. Öffnet beide die aktuelle `index.html`. Wählt **Online-Koop** oder drückt während des Spielens **P**.
-2. Einer wählt **Raum erstellen** und teilt den achtstelligen Code privat mit der zweiten Person.
-3. Die zweite Person gibt den Code ein und klickt auf **Mit Code beitreten**. Ihr könnt über verschiedene Internetanschlüsse spielen.
+1. Öffnet beide [das Spiel](https://bbbbbccvh.github.io/Pirate_Legends/) und ladet die Seite nach Updates mit **Strg + F5** neu. Wählt **Online-Koop** oder drückt während des Spielens **P**.
+2. Einer wählt **Raum erstellen** und teilt den Einladungslink oder den achtstelligen Code privat mit der zweiten Person.
+3. Die zweite Person gibt den Code ein und klickt auf **Beitreten**. Ihr könnt über verschiedene Internetanschlüsse spielen.
+
+### Die falschen Feuer
+
+Jeder neue Raum beginnt am Wrack mit einer eigenen Koop-Geschichte. Öffnet gemeinsam die Truhe, brecht die Blockade, erobert eine Festung, jagt die Korallenkrone und kehrt zu Mira zurück. **J** zeigt das gemeinsame Logbuch. Ihr bekommt beide die Kapitelbelohnungen. Wenn ihr den Raum verlasst, endet die Reise. Euer Aussehen bleibt erhalten. **Solo fortsetzen** führt euch zum jeweiligen Einzelspieler-Spielstand zurück.
+
+* **Gemeinsam segeln** – Eine Person geht mit **E** ans Ruder. Die andere steigt in höchstens 24 m Entfernung mit **K** zu. Beide können mit **F** schießen und mit **R** reparieren. **G** bringt euch zurück zum eigenen Schiff.
+* **Entern oder versenken** – Der Gastgeber berechnet für beide die feindliche Flotte, Treffer und Schiffswracks. Nähert euch auf weniger als 20 m und drückt am Ruder **E**, dann springt die mitfahrende Person mit euch auf das feindliche Deck. Wenn ihr ein Schiff versenken wollt, drückt am Ruder nach der Beschädigung erneut **F**. Zieht Fässer mit **B** heran.
+* **Crewchat** – Öffnet mit **Enter** den Chat. Mit **N** markiert ihr euren Standort für die andere Person.
 
 Der türkise Kristall kennzeichnet deinen Mitspieler. Der Pfeil neben der Entfernung zeigt in seine Richtung. Erreicht gemeinsam die Küsten von Port Azura, Flüsterklippe und Sonnenstufen. Für den ersten Abschluss erhält jeder 150 Gold und 90 EP.
 
@@ -18,11 +26,11 @@ Der türkise Kristall kennzeichnet deinen Mitspieler. Der Pfeil neben der Entfer
 * **M** zeigt den Mitspieler und seinen Wegpunkt in Violett. Über „Crew-Ziel übernehmen“ könnt ihr denselben Kurs setzen.
 * **V** heilt den Mitspieler innerhalb von acht Metern um bis zu 35 Lebenspunkte. Nach zwölf Sekunden ist die nächste Heilung möglich.
 
-Ihr teilt Tageszeit, Wetter, die Koop-Reise, die Jagd auf die Korallenkrone und den Fortschritt bei gemeinsamen Festungsangriffen. Bei gleicher Segelfarbe erhält der Gast während der Sitzung eine andere Farbe. Hauptgeschichte, übrige Gegner und Spielstände laufen pro Spieler getrennt. Der Onlinemodus überträgt verschlüsselte Spieldaten über den öffentlichen HiveMQ-Testserver. Seine Verfügbarkeit kann schwanken. Für das Einzelspiel ist kein Internet erforderlich.
+Die Crew teilt sich auch Wetter, Tageszeit und eroberte Festungen. Inventar und Ausrüstung sind persönlich. Der Onlinemodus überträgt verschlüsselte Spieldaten über den öffentlichen HiveMQ-Testserver. Seine Verfügbarkeit kann schwanken. Für das Einzelspiel ist kein Internet erforderlich.
 
 ### Die Korallenkrone
 
-Wählt nach dem Beitritt **P → Korallenkrone jagen**. Segelt mit euren Schiffen zum Riff östlich vom Möwenstrand. Unter 96 m zielen die Kanonen automatisch auf die Riesenkrabbe. Feuert mit **F** und haltet euch beim Aufladen der Scheren in Bewegung. Unter halber Gesundheit verschießt sie drei Geschosse auf einmal. Beide Schiffe müssen einen Treffer landen. Bei eurem ersten Sieg erhält jeder 220 Gold, 120 EP und zwei Mondperlen.
+Wählt nach dem Beitritt **P → Korallenkrone**. Segelt mit euren Schiffen zum Riff östlich vom Möwenstrand. Unter 96 m zielen die Kanonen automatisch auf die Riesenkrabbe. Feuert mit **F** und haltet euch beim Aufladen der Scheren in Bewegung. Unter halber Gesundheit verschießt sie drei Geschosse auf einmal. Beide Spieler müssen einen Treffer landen. Das geht auch auf demselben Schiff. Bei eurem ersten Sieg erhält jeder 220 Gold, 120 EP und zwei Mondperlen.
 
 ## Sieben Festungen
 
@@ -30,11 +38,11 @@ Wählt nach dem Beitritt **P → Korallenkrone jagen**. Segelt mit euren Schiffe
 
 1. Weiche den Küstenkanonen aus und lege an. Betritt die Festung von Süden.
 2. Besiege Torwache, Hofwache und Kommandant. Mit **B** kannst du ihre Beutel bergen und mit **R** Obst zum Heilen essen.
-3. Hisse im Innenhof mit **E** deine Flagge. Für eine gemeinsame Eroberung bleibt beide im Hof, bis die Flaggen auf beiden Geräten gewechselt haben.
+3. Hisse im Innenhof mit **E** deine Flagge. Im Koop gehört die eroberte Festung beiden.
 
-Du erhältst 180 Gold und 100 EP. Die eroberte Festung stellt das Feuer ein. Während du spielst, sammelt ihre Kasse alle sechs Sekunden ein Goldstück bis zu einem Vorrat von 100. Hole es im Innenhof mit **E** ab. Besitz und Guthaben bleiben im Spielstand erhalten.
+Du erhältst 180 Gold und 100 EP. Die eroberte Festung stellt das Feuer ein. Während du spielst, sammelt ihre Kasse alle sechs Sekunden ein Goldstück bis zu einem Vorrat von 100. Hole es im Innenhof mit **E** ab. Im Einzelspiel bleiben Besitz und Guthaben im Spielstand erhalten.
 
-## Aufbruch
+## Einzelspieler · Aufbruch
 
 Öffne die Truhe am Wrack und segle zur Hafenstadt gegenüber. Mira Venn kennt den nächsten Teil der Geschichte. Die Welt umfasst 32 Inseln und sieben Häfen. Im zweiten Akt erwarten dich unter anderem ein Rennen durch acht Tore, Runenrätsel, die Jadewyrmin Syrra und zwei mögliche Enden.
 
@@ -74,3 +82,5 @@ Zum Spielen genügt die Datei oben. Für die Entwicklung brauchst du Node.js und
 - `npm test` erzeugt die lokale Testversion und prüft Bewegung, Rumpfkollisionen, die Kampagne, Kämpfe, Beute, Kartenfunktionen und Spielstände. Die Tests kürzen einige Reisewege ab.
 - `npm run test:release` baut die Spielversion und prüft offline Intro, erste Truhe, Karte und Laden des Spielstands.
 - `npm run test:online` prüft mit zwei Browserprofilen den Raumbeitritt, Outfits, gemeinsame Kartenpunkte, Heilung, die Reise, die Korallenkrone und eine gemeinsame Eroberung.
+- `npm run test:crew` prüft beide Rollen am Ruder, den Enterkampf, das Versenken, die Fassbergung, gemeinsame Kapitel und den Schutz der Solo-Spielstände.
+- `npm run test:social` prüft Charaktere, Einladungslink, Chat, gemeinsame Decks und Landkämpfe.
