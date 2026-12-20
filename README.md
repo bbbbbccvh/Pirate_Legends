@@ -32,6 +32,22 @@ Die Crew teilt sich auch Wetter, Tageszeit und eroberte Festungen. Inventar und 
 
 Wählt nach dem Beitritt **P → Korallenkrone**. Segelt mit euren Schiffen zum Riff östlich vom Möwenstrand. Unter 96 m zielen die Kanonen automatisch auf die Riesenkrabbe. Feuert mit **F** und haltet euch beim Aufladen der Scheren in Bewegung. Unter halber Gesundheit verschießt sie drei Geschosse auf einmal. Beide Spieler müssen einen Treffer landen. Das geht auch auf demselben Schiff. Bei eurem ersten Sieg erhält jeder 220 Gold, 120 EP und zwei Mondperlen.
 
+## Treffer und Reparaturen
+
+Ein Einschlag reißt ein Loch in eine von sechs Rumpfpartien. Der Schiffsplan zeigt die betroffene Seite und den Wasserstand. Das Schiff bekommt Schlagseite und verliert Fahrt. Bei einem letzten Punkt Rumpfstärke bleibt euch kurz Zeit für eine Notreparatur. Bei 100 Prozent Wasser werdet ihr an die nächste Küste gerettet.
+
+1. Drücke am Ruder **R**, um an Deck zu gehen. Wer schon mitfährt, kann sofort zum Leck laufen. Der andere Spieler kann dabei weitersteuern.
+2. Geh zur Markierung, bleib stehen und **halte R** bis zum letzten Hammerschlag. Das kostet ein Brett. Lässt du früher los, bleibt das Holz erhalten. Ohne Holz verwendest du langsameres Segeltuch.
+3. Dichte alle Lecks ab, um das Wasser loszuwerden. **G** bringt den Steuermann ans Ruder und den Mitfahrer zu seinem eigenen Schiff zurück. In Fens Trockendock kannst du Flicken durch neue Planken ersetzen und die volle Rumpfstärke wiederherstellen.
+
+### Fens Werft
+
+Jeder Ausbau hat drei Stufen. Die Takelage erhöht die Fahrt um bis zu 27 Prozent, Schutzplatten verringern den Schaden von Kanonentreffern um bis zu 36 Prozent und mit besserem Werkzeug sinkt die Reparaturzeit mit Holz von 2,4 auf 1,05 Sekunden. Kanonen, Eichenspanten und Crew sind ebenfalls in der Werft erhältlich.
+
+### Drei kurze Blitze
+
+Nach der ersten Reparatur öffnest du mit **J** das Logbuch und wählst **Kurs setzen**. Folge dem blinkenden Licht, rette Sela am Ruder mit **E** und bringe sie zu Fen in Port Azura. Du bekommst eine Lotsenlaterne für den Bug, gewachstes Segeltuch für schnellere Notreparaturen, vier Bretter, 160 Gold und 105 Ruhm. Im Koop teilt ihr die Mission und beide erhalten die Belohnung.
+
 ## Sieben Festungen
 
 Öffne **M → Festungen**. Jeder Klick setzt den Kurs zur nächsten Burg. Rot kennzeichnet feindliche Festungen, Türkis zeigt deine Gebiete. Du findest sie auf Korallengärten, Haifischbucht, Weißgrat, Aschenzahn, Grünwasser, Goldrücken und Scherbenkap.
@@ -79,8 +95,8 @@ Du erhältst 180 Gold und 100 EP. Die eroberte Festung stellt das Feuer ein. Wä
 Zum Spielen genügt die Datei oben. Für die Entwicklung brauchst du Node.js und für die Browsertests ein installiertes Chrome. In einer frischen Arbeitskopie installiert `npm ci` die Abhängigkeiten.
 
 - `npm run build` erzeugt die eigenständige `index.html`.
-- `npm test` erzeugt die lokale Testversion und prüft Bewegung, Rumpfkollisionen, die Kampagne, Kämpfe, Beute, Kartenfunktionen und Spielstände. Die Tests kürzen einige Reisewege ab.
+- `npm test` erzeugt die lokale Testversion und prüft Bewegung, Rumpfkollisionen, die Kampagne, Kämpfe, Beute, Kartenfunktionen, Spielstände, die neue Werft, Selas Rettung und Wassereinbruch. Die Tests kürzen einige Reisewege ab.
 - `npm run test:release` baut die Spielversion und prüft offline Intro, erste Truhe, Karte und Laden des Spielstands.
 - `npm run test:online` prüft mit zwei Browserprofilen den Raumbeitritt, Outfits, gemeinsame Kartenpunkte, Heilung, die Reise, die Korallenkrone und eine gemeinsame Eroberung.
-- `npm run test:crew` prüft beide Rollen am Ruder, den Enterkampf, das Versenken, die Fassbergung, gemeinsame Kapitel und den Schutz der Solo-Spielstände.
+- `npm run test:crew` prüft beide Rollen am Ruder, den Enterkampf, das Versenken, die Fassbergung, gemeinsame Kapitel den Schutz der Solo-Spielstände und Reparaturen durch den Mitfahrer.
 - `npm run test:social` prüft Charaktere, Einladungslink, Chat, gemeinsame Decks und Landkämpfe.

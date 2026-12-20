@@ -51,7 +51,17 @@ await page.evaluate(()=>{
  K.add('KeyF')
  let count=0
  while(!s.won.includes(0)&&count++<600&&g.mode==='play'){
-  if(s.boat.hp<70)g.heal()
+  if(s.boat.hp<70&&s.wood&&s.boat.open){
+     const b=s.boat
+     const prior=[...K],slot=Math.log2(b.open&-b.open),wood=s.wood
+     K.clear();g.heal()
+     // As with the island legs, skip the walk but perform the repair with R.
+     Object.assign(g.actors.stroll,{x:(slot<3?-1:1)*1.1*b.scale,z:[-3.85,-.95,3.55][slot%3]*b.scale})
+     K.add('KeyR');tick(78);K.clear()
+     if(s.wood!==wood-1)throw Error('Deck repair failed')
+     window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyG'}))
+     K.clear();prior.forEach(k=>K.add(k))
+  }
   tick(2)
  }
  K.clear();report('kraken')

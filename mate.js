@@ -1,3 +1,4 @@
+import {listAngle} from './carpentry.js'
 import * as T from 'three'
 import {pirate} from './characters.js'
 import {ship} from './ships.js'
@@ -79,7 +80,7 @@ export function createMate(scene){
  root.add(boat,mark);root.visible=false;scene.add(root)
  const deck={x:0,z:0},axis=new T.Vector3(0,1,0),turn=new T.Quaternion()
  let actor,hull,style,rig,swimming=false
- function update(t,dt,r,ownDeck=null){
+ function update(t,dt,r,ownDeck=null,deckView=false){
   if(!r){
    buffer.clear();root.visible=false;swimming=false
    return
@@ -115,7 +116,10 @@ export function createMate(scene){
    const u=t*1.14+x*.083+z*.095,w=t*1.57+z*.153-x*.071
    boat.position.set(x,.079*sin(u)+.05*cos(w),z)
    boat.rotation.set(.018*sin(u+.5)+.01*cos(w*1.11),-bearing,.028*cos(u)+.014*sin(w)-.065*rudder*speed,'YXZ')
-   hull.children[1].visible=!frame.aboard||frame.helm
+   boat.position.y-=r.dock.flood*.004
+   boat.rotation.z+=listAngle(r.dock)
+   hull.userData.condition(r.dock.open,r.dock.patched,r.dock,t)
+   hull.children[1].visible=!deckView&&(!frame.aboard||frame.helm)
    hull.userData.animate(t,speed,rudder)
   }
   if(frame.ride&&ownDeck){
@@ -131,7 +135,7 @@ export function createMate(scene){
     actor.position.copy(hull.userData.helm)
     actor.quaternion.copy(boat.quaternion)
    }else{
-    const dx=lerp(a.x,b.x,xz)-x,dz=lerp(a.z,b.z,xz)-z
+    const dx=lerp(a.x,b.x,xz)-boat.position.x,dz=lerp(a.z,b.z,xz)-boat.position.z
     deck.x=dx*cos(bearing)+dz*sin(bearing)
     deck.z=-dx*sin(bearing)+dz*cos(bearing)
     const base=deckHeight(deck,scale)
@@ -170,7 +174,7 @@ export function createMate(scene){
    moveX:mix('moveX'),moveZ:mix('moveZ',1),sprint:frame.sprint??speed>.78,
    swim:frame.swim,air:frame.air,climb:frame.climb,rungY:frame.rungY==null?null:mix('rungY',frame.rungY),
    velocityY:vy,landing:mix('landing'),flightY:frame.air?1-smooth(.2,7.6,abs(vy)):0,
-   helm:frame.helm,shipScale:scale,attack:slash,combo,sword:frame.sword,
+   repair:frame.dock.progress,helm:frame.helm,shipScale:scale,attack:slash,combo,sword:frame.sword,
    dodge:roll,dodgeAngle:frame.dodgeAngle,hurt:mix('hurt'),hitSide:frame.hitSide,
    tension:mix('tension'),block:mix('guard'),floor
   })

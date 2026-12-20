@@ -478,6 +478,330 @@ function gatheredRig(base,enemy,tier){
  const rolled=a.mesh();rolled.visible=false;return rolled
 }
 const fleet=new Map();
+
+// Hull details live in the same frame as the original loft. Place the
+// punctures below the gunports, and damaged deck edges above the same ribs.
+const breachZ=[-3.85,-.95,3.55], cutHeight=[.52,.46,.88], cutRadius=[.37,.32,.49];
+const damageMaterials=new Map(), detailLibrary=new Map();
+function profile(z){
+ const i=stations.findIndex(row=>row[0]>=z);
+ const [z0,w,h]=stations[i-1],[z1,w1,h1]=stations[i],f=(z-z0)/(z1-z0);
+ return [w+(w1-w)*f,h+(h1-h)*f]
+}
+// Match the cuts in both the colour and directional-shadow passes. Each
+// bit pattern has its own uniform values, sharing the same compiled program.
+function damageSurface(mask){
+ if(damageMaterials.has(mask))return damageMaterials.get(mask);
+ const wood=brush('hull'),m=wood.clone();
+ const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide});
+ const flags=[0,3].map(offset=>({value:v(...breachZ.map((_,j)=>mask>>(offset+j)&1))}));
+ function shader(s,shadow){
+  if(shadow){
+   s.vertexShader='varying vec3 vTimber;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vTimber=position;');
+   s.fragmentShader='varying vec3 vTimber;\n'+s.fragmentShader
+  }else wood.onBeforeCompile(s);
+  s.uniforms.holesL=flags[0];s.uniforms.holesR=flags[1];
+  s.fragmentShader='uniform vec3 holesL,holesR;\n'+s.fragmentShader.replace('#include <clipping_planes_fragment>',`
+   #include <clipping_planes_fragment>
+   if(abs(vTimber.x)>1.18 && vTimber.y<1.6){
+    vec3 cuts=vTimber.x<0.?holesL:holesR;
+    int rib=vTimber.z<-2.4?0:(vTimber.z<1.3?1:2);
+    if(cuts[rib]>.5){
+     vec3 zc=vec3(${breachZ}),yc=vec3(${cutHeight}),ry=vec3(${cutRadius});
+     vec2 offset=vec2((vTimber.z-zc[rib])/.54,(vTimber.y-yc[rib])/ry[rib]);
+     if(dot(offset,offset)<1.70){
+      float a=atan(offset.y,offset.x+.00001);
+      float edge=1.+.11*sin(5.*a)+.08*cos(11.*a)+.035*sin(17.*a);
+      float d=length(offset)-edge;
+      if(d<0.)discard;
+      diffuseColor.rgb*=mix(vec3(.24,.17,.22),vec3(1.),smoothstep(.0,.24,d));
+     }
+    }
+   }
+  `)
+ }
+ m.onBeforeCompile=s=>shader(s,false);
+ depth.onBeforeCompile=s=>shader(s,true);
+ m.customProgramCacheKey=()=>'shot-timber-1';depth.customProgramCacheKey=()=>'shot-depth-1';
+ const pair={m,depth};damageMaterials.set(mask,pair);return pair
+}
+const jetClock={value:0};
+const jetMaterial=lampMat.clone();
+jetMaterial.onBeforeCompile=s=>{
+ s.uniforms.jetClock=jetClock;
+ s.vertexShader='uniform float jetClock;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+  #include <begin_vertex>
+  float beat=sin(jetClock*6.4+position.z*1.71);
+  if(uv.y>0.){
+   float u=fract(jetClock*(1.28+uv.x*.44)+uv.x);
+   transformed.x-=u*uv.y;
+   transformed.z+=sin(uv.x*31.)*.4*u;
+   transformed.y+=u*(1.-u)*(2.1+uv.x*2.7+.66*beat)-.21*u;
+  }else{
+   transformed.y+=uv.x*(.084*beat+.041*sin(jetClock*14.+position.x*8.));
+   transformed.x+=uv.x*.064*sin(jetClock*9.+position.z*3.);
+  }
+ `)
+};
+jetMaterial.customProgramCacheKey=()=>'bilge-spray';
+function waterJet(x,y,z){
+ const b=new Batch();
+ for(let i=0;i<5;i++){
+  const u=i*.25,h=i===2?.75:.22+.26*abs(sin(i*12));
+  const path=[];
+  for(let j=0;j<=5;j++){
+   const f=j/5,p=v(x-.46*f,y+.1+h*f,z+(u-.5)*(.21+.41*f));
+   p.wind=[f,0];path.push(p)
+  }
+  b.tube(path,[.089,.091,.087,.048,.036,.004],i%2?0xc1fffa:0x39cbe0,5)
+ }
+ for(let j=0;j<16;j++){
+  const f=(j*.618)%1;
+  b.w=[f,.39+f*.42];
+  b.oval(x-.11,y+.08,z+.17*cos(j*32),.036,.051+.033*f,.037,j%3?0xeaffff:0x58e6fc,4,2,.017)
+ }
+ const mist=b.mesh(jetMaterial,true);
+ mist.castShadow=mist.receiveShadow=false;
+ mist.geometry.computeBoundingSphere();mist.geometry.boundingSphere.radius+=1.55;
+ return mist
+}
+function damageDetail(index,patched){
+ const z=breachZ[index],y=cutHeight[index],ry=cutRadius[index];
+ const [w,sheer]=profile(z),x=w*.98;
+ const deck=(u,d,h=0)=>v(profile(z+d)[0]*.96-u,1.67+profile(z+d)[1]+h,z+d);
+ const side=(u,h,off=0)=>{
+  const [beam,rise]=profile(z+u),yy=y+h-rise;
+  return v(beam*(yy>.65?1:.99+.093*(yy-.62))+off,y+h,z+u)
+ };
+ const a=new Batch(),group=new T.Group();
+ if(patched){
+  // Overlapping oak strakes with bevelled edges and hammered square nails.
+  for(let i=-1;i<=1;i++){
+   const point=(u,j,t=0)=>side(u,(i+j)*ry*.83+u*.068,.10+t+.022*i);
+   const left=-.76+.04*i,right=.83-.057*i;
+   a.q(point(left,-.54),point(right,-.54),point(right,.54),point(left,.54),i?0xb8723c:0xedab5d);
+   a.q(point(left,.54),point(right,.54),point(right,.54,-.111),point(left,.54,-.111),0xffcf78);
+   a.q(point(left,-.54),point(right,-.54),point(right,-.62),point(left,-.62),rail);
+   for(const s of all){
+    const u=s===-1?left:right;
+    a.q(point(u,-.54),point(u,.54),point(u,.54,-.129),point(u,-.54,-.129),timber);
+    a.rod(point(s*.56,0),point(s*.56,0,.026),.057,steel,5);
+    a.rod(point(s*.56,0,.026),point(s*.56,0,.038),.031,highlight,4);
+   }
+  }
+  for(let j=-1;j<=1;j++){
+   const d=j*.224;
+   a.q(deck(-.051,d-.11,.082),deck(.63,d-.11,.041),deck(.63,d+.11,.041),deck(-.051,d+.11,.082),j?0xe69d55:0xf9bd6d);
+   a.q(deck(.63,d-.11,.041),deck(.63,d+.11,.041),deck(.63,d+.11),deck(.63,d-.11),oak);
+   for(const i of [.13,.51])a.rod(deck(i,d),deck(i,d,.089-i*.06),.039,tar,5)
+  }
+ }else{
+  // Jagged end-grain folds into a recessed dark cavity. The actual hull
+  // underneath is clipped, including painted seams and interior faces.
+  function rim(i,r,depth){
+   const t=i*tau/44,k=r*(1+.11*sin(5*t)+.08*cos(11*t)+.035*sin(17*t));
+   return side(.54*k*cos(t),ry*k*sin(t),depth)
+  }
+  for(let i=0;i<44;i++){
+   const p=rim(i,1,.031),q=rim(i+1,1,.031),j=i+1;
+   a.q(p,q,rim(j,.78,-.125),rim(i,.78,-.125),i%4?timber:0xfab05f);
+   a.q(rim(i,.78,-.125),rim(j,.78,-.125),rim(j,.64,-.29),rim(i,.64,-.29),0x381c28);
+   a.tri(rim(i,.64,-.29),rim(j,.64,-.29),side(0,0,-.54),0x141328);
+   a.tri(p,q,rim(i+.31,1.22+.24*sin(i*1.4),.072),i%4?0x51202b:0xf6a24c);
+   if(i%3===0){
+    const root=rim(i,1.13,.027),tip=rim(i+.22,.77,.23+.15*cos(i));
+    a.tri(root,rim(i+2,1.09,.033),tip,0xe68c47);
+    a.tri(root,tip,rim(i-.42,1.07,.04),timber)
+   }
+  }
+  for(let i=0;i<21;i++){
+   const t=i*tau/21;
+   const p=(u,r,h)=>deck(.31+.354*cos(u)*r,.47*sin(u)*r,h);
+   a.tri(deck(.32,0,.032),p(t,1,.032),p(t+tau/21,1,.032),0x281b2d);
+   a.tri(p(t,.75,.039),p(t+tau/21,.91,.039),p(t+.13,1.72+.54*sin(i*42),.023),0x65312a)
+  }
+  for(let i=0;i<10;i++){
+   const d=cos(i*13.32)*.45,u=.24+.23*sin(i*11.7);
+   const root=deck(u,d,.031),tip=deck(u+.08,d*1.21,.19+.21*abs(cos(i)));
+   a.tri(root,deck(u+.11,d-.054,.05),tip,0xffb255);
+   a.tri(root,tip,deck(u-.055,d+.049,.055),rail)
+  }
+  group.add(waterJet(x-.18,1.65+sheer,z))
+ }
+ group.add(a.mesh(brush('hull')));
+ return group
+}
+
+const pennantMat=mat.clone();
+pennantMat.onBeforeCompile=s=>{
+ s.uniforms.jetClock=jetClock;
+ s.vertexShader='uniform float jetClock;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+  #include <begin_vertex>
+  transformed.z+=uv.x*(.10*sin(position.x*3.+jetClock*5.)+.06*cos(jetClock*3.+position.y));
+  transformed.y+=uv.x*.071*cos(jetClock*4.+position.x*2.);
+ `)
+};
+pennantMat.customProgramCacheKey=()=>'trade-wind';
+function riggingDetail(tier,level){
+ const a=new Batch(),b=new Batch(),g=new T.Group();
+ const y=tier?7.79:8.62,z=tier?.63:-.75,w=tier?4.2:3.77;
+ for(const side of all){
+  const outer=v(side*(w+.15),y,z-.11);
+  const beads=(end,n)=>{
+   const at=u=>{
+    const p=mix(outer,end,u);p.y-=.14*sin(PI*u);return p
+   };
+   a.cord(outer,end,.14,.018,rope);
+   for(let j=0;j<n;j++){
+    const start=(j+.06)/n,stop=(j+.91)/n;
+    const left=at(start),right=at(stop),tip=at((start+stop)*.5);
+    tip.y-=.33+.14*(j%2);tip.z+=.14;tip.wind=[1,0];
+    b.tri(left,right,tip,j%2?0x0d8994:0xf35037);
+    const low=mix(left,tip,.31),high=mix(right,tip,.31);
+    low.wind=high.wind=[.31,0];
+    b.q(left,right,high,low,j%2?0xffda73:linen)
+   }
+  };
+  beads(v(0,tier?11.8:10.01,z+.61),7);
+  if(level>=2){
+   beads(v(side*1.65,2.64,6.17),11);
+   a.rod(outer,outer.clone().add(v(0,.61,0)),.041,trim,6);
+   const tip=outer.clone().add(v(0,.64,0));
+   a.oval(tip.x,tip.y,tip.z,.107,.153,.107,highlight,6,3)
+  }
+  if(level>=3){
+   // Twin swallowtail streamers extend beyond the mainsail silhouette.
+   const at=(u,d)=>{
+    const p=outer.clone().add(v(side*(u*1.2-.34*(d===.5)*u**4),.52-.43*d-.28*u+.17*sin(5*u),.8*u));
+    p.wind=[1.6*u,0];return p
+   };
+   for(let j=0;j<10;j++){
+    const u=j/10,k=u+.1;
+    b.q(at(u,0),at(u,.5),at(k,.5),at(k,0),j%3?0xffc054:0xf28136);
+    b.q(at(u,.5),at(u,1),at(k,1),at(k,.5),0xd4323d)
+   }
+  }
+ }
+ g.add(a.mesh(),b.mesh(pennantMat,true));
+ return g
+}
+function armourDetail(level){
+ const a=new Batch();
+ for(const s of all){
+  // Bronze overlapping knee plates above the waterline. Leave the six
+  // vulnerable ribs clear so a reinforced hull can still show its breaches.
+  for(let i=2;i<stations.length;i++){
+   const p=(u,j)=>{
+    const point=mix(station(stations[i-1],s,j),station(stations[i],s,j),u);
+    point.x+=s*.062;return point
+   };
+   if(level>=2){
+    a.q(p(0,3),p(1,3),p(1,4),p(0,4),i%2?0xc87535:0xb05533);
+    a.rod(p(0,4),p(1,4),.042,trim,5);
+    for(let j=0;j<4;j++){
+     const tip=mix(p(.08+.27*j,3),p(.08+.27*j,4),.55);
+     a.rod(tip,tip.clone().add(v(.026*s,0,0)),.034,highlight,5)
+    }
+   }
+   if(i===2||i===3||i===10||i===11){
+    a.q(p(0,4),p(1,4),p(1,8),p(0,8),0x304359);
+    for(const j of [4,6,8])a.rod(p(0,j),p(1,j),.041,brass,5);
+    a.rod(p(0,4),p(0,8),.066,trim,6);
+    a.rod(p(1,4),p(1,8),.066,trim,6);
+    if(level===3){
+     const peak=p(.52,6).add(v(.18*s,0,0));
+     a.tri(p(.14,6),p(.5,8),peak,highlight);
+     a.tri(p(.86,6),p(.5,8),peak,trim);
+     a.tri(p(.14,6),p(.5,4),peak,brass);
+     a.tri(p(.86,6),p(.5,4),peak,0x197e93)
+    }
+   }
+  }
+  // Stern braces frame the illuminated windows from the chase camera.
+  const low=v(s*.52,.31,6.23),mid=v(s*1.68,1.12,6.27),high=v(s*1.83,2.33,6.28);
+  a.tube([low,mid,high],[.092,.159,.097],steel,6);
+  for(let j=0;j<6;j++){
+   const stud=j<3?mix(low,mid,j/3):mix(mid,high,(j-3)/3);
+   a.oval(stud.x,stud.y,stud.z+.12,.07,.07,.045,trim,6,3)
+  }
+  if(level===3){
+   const p=(x,y)=>v(s*x,y,6.384);
+   for(let j=0;j<4;j++){
+    const tip=p(1.43-j*.125,1.16-j*.133);
+    a.tri(p(.23,.94-j*.08),p(.52,1.14-j*.115),tip,j%2?0xf69932:trim);
+    a.rod(p(.52,1.14-j*.115),tip,.031,highlight,4,.008)
+   }
+  }
+ }
+ return a.mesh(brush('hull'))
+}
+function toolDetail(level){
+ const a=new Batch();
+ for(const s of all){
+  const x=s*1.05;
+  for(let i=0;i<level;i++){
+   const y=2.24+i*.085;
+   a.box(x,y,5.73,1.17-.068*i,.075,.41,i%2?0xe1944c:0x9b4925);
+   a.box(x,y+.012,5.521,1.14-.068*i,.022,.018,trim)
+  }
+  const top=2.285+.085*(level-1);
+  for(const d of [-.38,.38]){
+   a.box(x+d,(2.21+top)/2,5.73,.086,top-2.17,.47,steel);
+   a.box(x+d,top-.049,5.477,.059,.069,.032,trim)
+  }
+  const p=(u,d,h=0)=>v(x+s*u,top+.035+h,5.71+d);
+  a.rod(p(-.34,.138),p(.28,-.022),.041,oak,6);
+  a.rod(p(.21,-.16,.024),p(.29,.144,.024),.089,brass,7);
+  a.rod(p(.28,.11,.024),p(.29,.157,.024),.101,steel,7);
+  if(level>=2)a.rod(p(-.32,.132),p(-.135,.084),.051,0x167789,6);
+  if(level>=3){
+   for(const u of [-.26,-.12,.02]){
+    a.rod(p(u,-.13),p(u,-.13,.061),.056,steel,5);
+    a.rod(p(u,-.13,.061),p(u,-.13,.075),.056,highlight,5)
+   }
+  }
+ }
+ return a.mesh(brush('hull'))
+}
+function fitOut(o,tier){
+ const body=o.children[0],normal=body.material,items=[];
+ const mount=(i,key,make,mirror=false)=>{
+  const old=items[i];
+  if(old?.key===key)return;
+  old?.model.removeFromParent();items[i]=null;
+  if(!key)return;
+  if(!detailLibrary.has(key))detailLibrary.set(key,make());
+  const model=detailLibrary.get(key).clone();
+  if(mirror)model.scale.x=-1;
+  o.add(model);items[i]={key,model}
+ };
+ let live=0,repairs=0,lastRig=0,lastPlate=0,lastKit=0;
+ o.userData.condition=(openMask,patchedMask,upgrades,t)=>{
+  jetClock.value=t||0;
+  if(openMask!==live||patchedMask!==repairs){
+   live=openMask;repairs=patchedMask;
+   const pair=live?damageSurface(live):null;
+   body.material=pair?.m||normal;body.customDepthMaterial=pair?.depth;
+   for(let i=0;i<6;i++){
+    const j=i%3,bit=1<<i,split=live&bit;
+    const key=split?'split'+j:repairs&bit?'patch'+j:null;
+    mount(i,key,()=>damageDetail(j,!split),i<3)
+   }
+  }
+  const rig=upgrades?.rig||0,plate=upgrades?.plate||0,kit=upgrades?.kit||0;
+  if(rig!==lastRig||plate!==lastPlate||kit!==lastKit){
+   lastRig=rig;lastPlate=plate;lastKit=kit;
+   mount(6,rig&&'rig-'+tier+'-'+rig,()=>riggingDetail(tier,rig));
+   mount(7,plate&&'plate'+plate,()=>armourDetail(plate));
+   mount(8,kit&&'kit'+kit,()=>toolDetail(kit))
+  }
+  // The reinforced external strake sits across the same shot line.
+  const cladding=items[7]?.model;
+  if(cladding&&cladding.material!==body.material){
+   cladding.material=body.material;cladding.customDepthMaterial=body.customDepthMaterial
+  }
+ }
+}
 export function ship({tier=0,sail=0,enemy=false}={}){
  const id=[tier,sail,enemy].join(':');
  const scale=1+tier*.1;
@@ -514,6 +838,7 @@ export function ship({tier=0,sail=0,enemy=false}={}){
  }
  const o=fleet.get(id).clone();
  animateWind(o.children[1],o,o.children[3]);
+ fitOut(o,tier);
  o.userData.helm=v(0,2.085,4.58).multiplyScalar(scale);
  o.userData.deckY=1.65*scale;
  return o

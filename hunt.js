@@ -11,7 +11,7 @@ export function huntAtReef(scene,shot,play,burst,toast,won){
   if(boss.active)return
   boss.active=true;model=crown();scene.add(model)
   model.position.set(boss.x,-6,boss.z)
-  toast('Korallenkrone · Beide Schiffe müssen treffen!',4)
+  toast('Korallenkrone · Ihr müsst beide treffen!',4)
  }
  function update(dt,t,state,remote,host){
   const r=remote?.hunt

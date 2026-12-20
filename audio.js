@@ -311,6 +311,18 @@ export function audio(){
         rush(t,430+jitter(50),2044,.183,.091,.52,fx,x,.047)
         rush(t+.087,1537,308,.277,.106,.64,fx,-x,.052)
         break
+      case 'hammer':
+        thrum(t,305+jitter(24),92,.108,.16,'triangle',fx,x)
+        rush(t,2815,536,.083,.15,.78,fx,x,.002)
+        ring(t+.006,1378+jitter(40),.032,.176)
+        break
+      case 'splinter':
+        for(let i=0;i<5;i++){
+          const start=t+i*.031+jitter(.008)
+          rush(start,3060+jitter(600),392,.147,.10,.55,fx,x,.005)
+          thrum(start,214+jitter(63),64,.23,.073,'triangle',fx,x)
+        }
+        break
       case 'plank':
         thrum(t,194+jitter(20),94,.143,.078,'sine',fx,x)
         rush(t,1231,234,.121,.121,.57,fx,x,.009)

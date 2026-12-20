@@ -3,6 +3,11 @@ import {studio} from './studio.js'
 import {radio,alias} from './radio.js'
 import {strongholds} from './strongholds.js'
 import {huntAtReef} from './hunt.js'
+import {shipWake} from './shipwake.js'
+import {rescue} from './rescue.js'
+import {shipyard} from './shipyard.js'
+import {carpentry,breach,leakNear,listAngle,stations} from './carpentry.js'
+import {damagePanel} from './damagepanel.js'
 import {coopStory} from './coopstory.js'
 import {sharedSea} from './fleet.js'
 import {online} from './online.js'
@@ -42,7 +47,7 @@ let keys=new Set(),focus=new V(),camTarget=new V(),aim=new V(),dodgeDir=0,ready=
 const down=k=>keys.has(k),rank=()=>milestones.filter(v=>S.xp>=v).length-1,life=()=>100+S.skill[1]*20,armor=()=>130+S.tier*60+S.hull*35+(S.ending==='Hüter des Lichts'?80:0),pts=()=>rank()-S.skill.reduce((a,b)=>a+b,0)
 const titles=['Gestrandet','Freibeuter','Korsar','Kapitän','Seeheld','Legende','Flottenmeister','Admiral','Meeresfürst','Sternensegler']
 let catchGame=null
-let multi=false,sea=null
+let multi=false,sea=null,signalQuest=null,wake,friendWake
 let forts,raid,altSail=false
 function sailColor(){return altSail?(S.sail+2)%4:S.sail}
 function riding(){return !!stroll?.ride}
@@ -130,7 +135,7 @@ function shareCombat(r){
   }
  }
 }
-let gunSignal=0,gunReceived=0,gunReady=0,repairSignal=0,repairReceived=0
+let gunSignal=0,gunReceived=0,gunReady=0,care=null
 function reef(limit=Infinity){
  const f=raid?.boss
  return f?.active&&!f.dead&&dist(riding()?crew.remote.boat:S.boat,f)<limit?f:null
@@ -165,7 +170,7 @@ const crew=online(()=>{
  const p=hero.position,b=S.boat
  return {world:sea.pack(crew.host,challenge?.ship,storySet.pack()),x:p.x,y:p.y,z:p.z,face,walk,swim:swimming,air,attack:attack?1-attack/cuts[combo].duration:0,combo,roll:roll?1-roll/.48:0,guard,
   ride:riding()?{x:stroll.x,z:stroll.z,a:wrap(face-stroll.bearing),tier:crew.remote.tier}:null,
-  foe:liveFoe(),hit:lastHit,salvos:fireView,gunSignal,repairSignal,hull:S.boat.hp,maxHull:armor(),boarding:!!challenge,helm:S.aboard&&!stroll&&!challenge,aboard:S.aboard&&!challenge&&!riding(),boat:{x:b.x,z:b.z,a:b.a},tier:S.tier,sail:sailColor(),hunt:raid?.snapshot(),post:forts?.snapshot(),
+  foe:liveFoe(),hit:lastHit,salvos:fireView,gunSignal,dock:care.pack(),hull:S.boat.hp,maxHull:armor(),boarding:!!challenge,helm:S.aboard&&!stroll&&!challenge,aboard:S.aboard&&!challenge&&!riding(),boat:{x:b.x,z:b.z,a:b.a},tier:S.tier,sail:sailColor(),hunt:raid?.snapshot(),post:forts?.snapshot(),
   ...look(),nick:ownName(),...talkBox.outgoing(),vt:performance.now(),
   metres,fall,turnLag,moveX,moveZ,dodgeAngle:wrap(dodgeDir-face),hurt:clamp(hurt*3),sword:S.sword,climb:climbing,sprint:sprintActive,
   landing:landPower*smooth(0,.225,landing),rungY:ladder?grounded-ladder.base:null,tension:threat,deckLift,hitSide,
@@ -173,7 +178,7 @@ const crew=online(()=>{
 },joined=>{
  lastHit=null;fireView=[];remoteShot=0
  for(const f of foes)f.localDamage=f.partnerDamage=0
- gunSignal=gunReceived=gunReady=repairSignal=repairReceived=0
+ gunSignal=gunReceived=gunReady=0
  if(riding())independentDeck()
  aid=received=nextAid=lastAid=0;teamLook();talkBox.reset(joined)
  if(raid){
@@ -203,6 +208,8 @@ const crew=online(()=>{
  else toast('Drei Küsten · Koop-Reise geschafft!',5)
 },r=>{
  talkBox.receive(r)
+ care.receive(r)
+ signalQuest.advance(r.dock.signal)
  sea.receive(r,crew.host,challenge)
  storySet.merge(r.world.story)
 })
@@ -307,6 +314,8 @@ function returnToTitle(){
  menuTitle()
 }
 function setupStory(){
+ signalQuest?.dispose()
+ signalQuest=rescue({S,scene,npcs,toast,play,reward,save,dialogue,choice})
  storySet?.dispose()
  if(multi){
   storySet=coopStory({S,enemies,trophies,npcs,forts,dialogue,reward,toast,play,crew,raid:()=>raid})
@@ -333,7 +342,7 @@ function save(){
  if(multi||!S||!ready||mode==='intro')return
  S.atop=!S.aboard&&watch.some(w=>onPlatform(w,S)&&grounded>=w.top-.1)
  S.unsalvaged=seabed?.pending()||[]
- S.patrol=enemies.map(({i,hp,x,z,a,home,boss,type,cleared,disabled,defeated,lootMask,left,flag,sealTaken,maxhp,name})=>({i,hp,x,z,a,home,boss,type,cleared,disabled,defeated,lootMask,left,flag,sealTaken,maxhp,name}))
+ S.patrol=enemies.map(({i,hp,x,z,a,home,open,boss,type,cleared,disabled,defeated,lootMask,left,flag,sealTaken,maxhp,name})=>({i,hp,x,z,a,home,open,boss,type,cleared,disabled,defeated,lootMask,left,flag,sealTaken,maxhp,name}))
  slot=structuredClone(S)
  if(challenge||stroll){slot.x=slot.boat.x;slot.z=slot.boat.z;slot.angle=slot.boat.a}
  try{localStorage.setItem(SLOT,JSON.stringify(slot))}catch{if(saving){toast('Browser-Speicher gesperrt · Spielstand nur für diese Sitzung');saving=false}}
@@ -386,6 +395,7 @@ async function begin(fresh,coop=false){
  close();multi=coop;mode='loading';$('load').hidden=false
  await frame();await frame()
  S=fresh?base():structuredClone(slot)
+ care=carpentry(S,armor,{toast,play,save,hammer:patchBurst})
  if(multi)fresh=false
  if(portraitSave)Object.assign(S,portraitSave)
  S.towers??=[];combo=chain=guard=parry=0;hiddenUi=autoHold=false;ladder=stroll=null;clearMotion();swimming=climbing=false;lock=0;drag=null;keys.clear()
@@ -411,6 +421,7 @@ async function begin(fresh,coop=false){
   vessel=new T.Group;scene.add(vessel)
   initParticles()
   effects=motionEffects(scene);mate=createMate(scene)
+  wake=shipWake(scene);friendWake=shipWake(scene)
   finalDraw=finish(scene,cam,renderer,isles)
   let sheet=document.createElement('canvas');sheet.width=sheet.height=128
   let ctx=sheet.getContext('2d'),g=ctx.createRadialGradient(64,64,5,64,64,63)
@@ -423,6 +434,7 @@ async function begin(fresh,coop=false){
  enemies.concat(foes,npcs,balls,crates).forEach(n=>n.model.removeFromParent())
  if(challenge?.rival)challenge.rival.removeFromParent()
  enemies=[];foes=[];npcs=[];balls=[];crates=[];challenge=null;pool.forEach(p=>p.life=0)
+ wake.reset();friendWake.reset()
  styleHero();launchShip()
  seabed?.dispose()
  seabed=aftermath(scene,S,play,burst,reward,takeSeal)
@@ -450,7 +462,7 @@ async function begin(fresh,coop=false){
  else for(let e of S.patrol)if(!e.boss){spawnRaider(e.x,e.z,e.i);Object.assign(enemies.at(-1),e)}
  beasts.forEach((b,i)=>{if(!S.won.includes(i)){let model=monster(i);scene.add(model);enemies.push({...b,model,type:i,maxhp:b.hp,home:b,a:0,wait:2.8,wind:0,boss:true,...S.patrol?.find(f=>f.boss&&f.type===i)})}})
  if(multi)spawnRaider(-95,-110,18)
- for(let e of enemies)if(!e.boss)seabed.restore(e)
+ for(let e of enemies)if(!e.boss){e.open??=0;seabed.restore(e)}
  sea=multi?sharedSea({S,enemies,spawnRaider,foes,forts,defeatGuard,crates,seabed,spawnCrate,sink,leaveDeck,play,toast,incoming,hold:()=>{autoHold=true}}):null
  setupStory()
  trophies.forEach(o=>o.model.userData.lid.rotation.x=S.loot.includes(o.i)?-1.85:0)
@@ -470,7 +482,7 @@ function attachShade(model){
 function spawnRaider(x,z,i){
  let model=ship({tier:i%3,sail:2,enemy:true});scene.add(model)
  let hp=92+i%3*25
- enemies.push({model,x,z,i,hp,maxhp:hp,home:{x,z},a:(x+z)%6.28,wait:3,wind:0,name:i%2?'Dornbund · Natter':'Rote Flotte · Blutfink'})
+ enemies.push({model,open:0,x,z,i,hp,maxhp:hp,home:{x,z},a:(x+z)%6.28,wait:3,wind:0,name:i%2?'Dornbund · Natter':'Rote Flotte · Blutfink'})
  return enemies.at(-1)
 }
 function introEnd(){
@@ -565,7 +577,11 @@ function alignToDeck(o,root,a){
 }
 function syncActor(dt){
  let b=S.boat,floor=null
- floatBoat(vessel,b);hull.userData.animate(t,abs(velocity)/17,turn)
+ floatBoat(vessel,b)
+ vessel.position.y-=b.flood*.004
+ vessel.rotation.z+=listAngle(b)
+ hull.userData.animate(t,abs(velocity)/17,turn)
+ hull.userData.condition(b.open,b.patched,S,t)
  party.forEach((g,i)=>g.userData.animate(t+i,dt,{shipScale:b.scale}))
  let deck=challenge||stroll
  if(deck){
@@ -604,7 +620,7 @@ function syncActor(dt){
  if(mode==='intro')return
  const slash=attack?1-attack/cuts[combo].duration:0
  hero.userData.animate(t,dt,{
-  helm:S.aboard&&!deck,speed:walk,sprint:sprintActive,air,swim:swimming,climb:climbing,attack:slash,
+  repair:care.job?.progress,helm:S.aboard&&!deck,speed:walk,sprint:sprintActive,air,swim:swimming,climb:climbing,attack:slash,
   dodge:roll?1-roll/.48:0,hurt:clamp(hurt*3),velocityY:fall,moveX,moveZ,dodgeAngle:wrap(dodgeDir-face),
   shipScale:b.scale,sword:S.sword,combo,block:guard,rungY:ladder?grounded-ladder.base:null,
   landing:landPower*smooth(0,.225,landing),floor,turn:turnLag,tension:threat,metres,
@@ -650,6 +666,7 @@ function blockHulls(){
  }
 }
 function independentDeck(){
+ care.cancel()
  if(!S.aboard||challenge)return
  clearMotion()
  if(stroll){
@@ -753,7 +770,8 @@ function onFoot(dt){
  let target=challenge?.enemy||(!S.aboard&&nearest(foes,S))
  let p=deck||S,a=deck?(challenge?challenge.ship.a:deck.ride?deck.bearing:S.boat.a):0
  threat=target&&dist(p,target)<5.3?1:0
- if(target&&(attack>.07||guard>.16)&&dist(p,target)<4.4)turnGoal=az(p,target)+a
+ if(care.job&&stroll)turnGoal=az(stroll,care.job)+a
+ else if(target&&(attack>.07||guard>.16)&&dist(p,target)<4.4)turnGoal=az(p,target)+a
  else if(moving&&!roll)turnGoal=dir
  else turnGoal=face
  const angleDelta=wrap(turnGoal-face)
@@ -842,7 +860,7 @@ function sail(dt){
  let steer=+down('KeyD')+down('ArrowRight')-down('KeyA')-down('ArrowLeft')
  turn=lerp(turn,clamp(steer,-1,1)*(1.27-S.tier*.09),1-Math.exp(-dt*4))
  b.a+=turn*dt;S.angle=b.a
- const speed=(15+S.tier*2+S.skill[2]*1.4+(S.crew.includes(0)?3:0))*(down('ShiftLeft')||down('ShiftRight')?1.24:1)*(S.ending==='Freie Strömung'?1.15:1)
+ const speed=care.speed*(15+S.tier*2+S.skill[2]*1.4+(S.crew.includes(0)?3:0))*(down('ShiftLeft')||down('ShiftRight')?1.24:1)*(S.ending==='Freie Strömung'?1.15:1)
  let throttle=down('KeyW')?speed:down('KeyS')?-6:0
  velocity=lerp(velocity,throttle,1-Math.exp(-dt*(throttle?.91:2.55)))
  b.x+=sin(b.a)*velocity*dt;b.z-=cos(b.a)*velocity*dt
@@ -859,7 +877,9 @@ function sail(dt){
 function trackShip(b,heading,dt){
  const passenger=riding()
  let e=reef(96)||nearest(enemies,b,e=>!e.cleared)
- let target=follow&&!drag&&e&&dist(b,e)<99
+ const rescueClose=S.signal===1&&dist(b,signalQuest.point)<39&&(!e||dist(b,e)>62)
+ if(rescueClose)e=signalQuest.point
+ let target=follow&&!drag&&e&&dist(b,e)<99&&!(passenger&&crew.remote.dock.open)
  lock=lerp(lock,target?1:0,1-Math.exp(-dt*(passenger?6:4.3)))
  if(!drag){
   let desired=target?wrap(az(b,e)-heading)-.57-.4*clamp((38-dist(b,e))/30):0
@@ -935,33 +955,55 @@ function finishDefender(p,f){
  sea?.prize(e)
  save()
 }
-function harm(d,shipHit=false){
- if(invul>0||mode!=='play')return
+function harm(d,shipHit=false,from=null,to=null){
+ if((invul>0&&(!shipHit||from))||mode!=='play')return
  invul=shipHit?.45:.76;hurt=.42;quake=shipHit?.55:.31
- if(shipHit)S.boat.hp=max(0,S.boat.hp-d)
- else S.hp=max(0,S.hp-d)
+ if(shipHit){
+  if(from){
+   const o=care.hit(d,from,to)
+   const p=boatPoint(S.boat,o.x*S.boat.scale,o.z*S.boat.scale)
+   burst(new V(p.x,1.3,p.z),21,'fire');burst(new V(p.x,1.1,p.z),12,'smoke')
+   save()
+  }else S.boat.hp=0
+ }else S.hp=max(0,S.hp-d)
  play('hurt')
  if(!S.hp||!S.boat.hp){
   if(challenge)leaveDeck()
   if(stroll)independentDeck()
   clearMotion();orbit=0
-  let a=nearest(isles,S);S.x=a.x;S.z=a.z+a.r*.7;S.angle=0;S.aboard=false;S.hp=life();S.boat.hp=armor()
+  let a=nearest(isles,S);S.x=a.x;S.z=a.z+a.r*.7;S.angle=0;S.aboard=false;S.hp=life();care.refit()
   S.boat.x=a.x;S.boat.z=a.z+a.r+9;S.boat.a=PI
   S.gold=max(0,S.gold-20);grounded=ground(S);velocity=fall=0;invul=6;instant=true;save()
   dialogue('Zurück an Land','Die Strömung hat dich nach '+a.name+' getragen. Bis zu 20 Gold sind verloren. Deine Crew hat das Schiff wieder flottgemacht.','Weiter')
  }
 }
+function deckDamage(){
+ return riding()?crew.remote.dock:S.boat
+}
+function leak(){
+ return stroll&&leakNear(deckDamage(),stroll,riding()?1+crew.remote.tier*.1:S.boat.scale)
+}
+function hammerSpot(o,scale){
+ const model=riding()?mate.boat:vessel
+ return new V(o.x,deckHeight(o,scale)+.14,o.z).applyQuaternion(model.quaternion).add(model.position)
+}
+function patchBurst(o,scale){
+ const p=hammerSpot(o,scale)
+ burst(p,6,'gold')
+}
 function heal(){
- if(riding()){
-  const r=crew.remote
-  if(!S.wood)return toast('Du brauchst Holz für die Reparatur.')
-  if(r.hull>=r.maxHull)return toast('Der Rumpf der Crew ist intakt.')
-  S.wood--;repairSignal++;play('heal');save();return toast('Crew-Schiff repariert')
- }
  if(S.aboard&&!challenge){
-  if(S.boat.hp>=armor())return toast('Der Rumpf ist intakt.')
-  if(!S.wood)return toast('Kaufe Holz bei Basko.')
-  S.wood--;S.boat.hp=min(armor(),S.boat.hp+45+(S.crew.includes(2)?25:0));toast('Schiff repariert')
+  const d=deckDamage()
+  if(!d.open)return toast(d.patched?'Alle Lecks dicht · Die Werft ersetzt geflickte Planken.':'Der Rumpf ist intakt.')
+  if(!stroll)independentDeck()
+  const o=leak()
+  if(!o)return
+  if(o.ready)notice=0
+  if(!o.ready){
+   S.angle=wrap(az(stroll,o)+(riding()?stroll.bearing:S.boat.a));orbit=0
+   toast(o.name+' · Zur Markierung gehen und R halten',2)
+  }
+  return
  }else{
   if(S.hp>=life())return toast('Du bist bei voller Gesundheit.')
   if(!S.fruit)return toast('Kaufe Obst bei Basko.')
@@ -1124,12 +1166,15 @@ function projectiles(dt){
    }
   }else if(b.owner){
    if(b.owner.dead&&b.owner===raid?.boss||b.owner.state?.stage===4)b.damage=0
-   if(b.damage&&S.aboard&&!riding()&&!challenge&&dist(S.boat,p)<5.5){harm(b.damage,true);hit=true}
+   if(b.damage&&S.aboard&&!riding()&&!challenge&&dist(S.boat,p)<5.5){harm(b.damage,true,b.from,p);hit=true}
   }else{
    const e=b.target
    if(e&&!e.dead&&!e.cleared&&e!==challenge?.ship&&dist(e,p)<(e.boss?9:5.7)){
     hit=true;battle=4
-    if((!multi||crew.host&&e.uid!==crew.remote?.world.board)&&e.safeVolley!==b.volley)e.hp-=b.damage
+    if(b.damage&&(!multi||crew.host&&e.uid!==crew.remote?.world.board)&&e.safeVolley!==b.volley){
+     e.hp-=b.damage
+     if(!e.boss&&e.scarVolley!==b.volley){breach(e,b.from,p);e.scarVolley=b.volley}
+    }
     if(!e.boss&&!e.disabled&&e.hp<=e.maxhp*.42){
      e.disabled=true;e.safeVolley=b.volley;e.hp=max(1,e.hp);autoHold=true
      e.model.children[1].visible=false;toast('Manövrierunfähig · Entern oder erneut F drücken',4);play('bell')
@@ -1155,7 +1200,7 @@ function shipsAI(dt){
   return
  }
  const own=S.aboard&&!challenge&&!riding()&&mode==='play'
- const other=r?.helm&&r.active?r.boat:null
+ const other=r?.aboard&&r.active?r.boat:null
  for(let f of enemies){
   if(f.disabled||f.cleared||challenge?.ship===f||r&&f.uid===r.world.board)continue
   if(!f.model.visible&&(!r||dist(r,f)>350))continue
@@ -1221,7 +1266,7 @@ function interaction(){
  if(challenge)return boardChoice()
  const fortAction=forts.action()
  if(fortAction)return fortAction
- let special=storySet.use()
+ let special=signalQuest.use()||storySet.use()
  if(special)return special
  let b=S.boat
  if(S.aboard){
@@ -1300,7 +1345,7 @@ function animateWorld(dt){
   let d=dist(S,f),m=f.model;m.visible=d<(f.boss?260:350)
   if(!m.visible)continue
   if(f.boss){place(m,f,0);m.rotation.y=-f.a;m.userData.animate(t,d<100?1:.16)}
-  else{floatBoat(m,f);m.userData.animate(t,.38)}
+  else{floatBoat(m,f);m.userData.animate(t,.38);if(f.open)m.userData.condition(f.open,0,null,t)}
  }
  for(let c of crates){
   place(c.model,c,.22+tide(c.x,c.z,t));c.model.rotation.y=t*.27
@@ -1340,6 +1385,7 @@ function update(dt){
  }
  syncActor(dt)
  seabed.update(t,dt);storyStep(dt)
+ signalQuest.update(t,dt,vessel,mate,crew.remote)
 }
 function simulate(dt){
  chain=max(0,chain-dt);parry=max(0,parry-dt)
@@ -1349,6 +1395,9 @@ function simulate(dt){
  S.clock=(S.clock+dt/36)%24
  if((!multi||crew.host)&&(S.weatherTime-=dt)<=0){S.weather=S.weather?0:Math.random()>.5?1:2;S.weatherTime=S.weather?38+Math.random()*38:95+Math.random()*110;toast(['Der Himmel klart auf.','Nebel zieht auf.','Gewitter im Anmarsch!'][S.weather])}
  if((!multi||crew.host)&&(events-=dt)<0)randomEvent()
+ if(S.aboard&&!riding()&&!challenge&&care.flood(dt)){harm(0,true);return}
+ const working=down('KeyR')&&!air&&!roll&&!attack&&!['KeyW','KeyS','KeyA','KeyD','KeyF','Mouse','Space'].some(down)
+ care.work(dt,crew.remote,stroll,working)
  hurt=max(0,hurt-dt);invul=max(0,invul-dt);gunwait=max(0,gunwait-dt);attack=max(0,attack-dt);boost=max(0,boost-dt);roll=max(0,roll-dt);battle=max(0,battle-dt)
  if(impact&&attack<=cuts[combo].duration*(1-cuts[combo].beat))contactHit()
  bufferedCut=max(0,bufferedCut-dt);bufferedRoll=max(0,bufferedRoll-dt);riposte=max(0,riposte-dt)
@@ -1360,7 +1409,7 @@ function simulate(dt){
  if(S.aboard&&!challenge&&!stroll){S.x=S.boat.x;S.z=S.boat.z}
  let a=nearest(isles,S)
  if(dist(S,a)<a.r+12&&!S.visit.includes(a.i)){S.visit.push(a.i);reward(0,28,a.name+' entdeckt');play('discovery')}
- if(S.mark&&dist(S.mark,S)<12){S.mark=null;toast('Wegpunkt erreicht')}
+ if(S.mark&&!S.mark.rescue&&dist(S.mark,S)<12){S.mark=null;toast('Wegpunkt erreicht')}
  if(!multi&&(autoSave+=dt)>9)save()
 }
 function render(dt){
@@ -1386,12 +1435,14 @@ function marker(id,p,label,custom=false){
 function hud(dt){
  if((notice-=dt)<=0)$('toast').textContent=''
  let sailing=S.aboard&&!challenge&&!stroll
- $('hp').style.width=S.hp/life()*100+'%';$('hull').hidden=!sailing&&!riding();$('hull').firstElementChild.style.width=100*(riding()?crew.remote.hull/crew.remote.maxHull:S.boat.hp/armor())+'%'
- html('coins',item('gold')+S.gold+'  '+(sailing?item('wood')+S.wood:item('fruit')+S.fruit))
+ $('hp').style.width=S.hp/life()*100+'%';$('hull').hidden=!S.aboard||!!challenge;$('hull').firstElementChild.style.width=100*(riding()?crew.remote.hull/crew.remote.maxHull:S.boat.hp/armor())+'%'
+ html('coins',item('gold')+S.gold+'  '+(S.aboard&&!challenge?item('wood')+S.wood:item('fruit')+S.fruit))
  html('rank',sailing?ships[S.tier]:titles[rank()])
  $('dial').style.transform='translateX('+(-4.5*.93*(12.5+wrap(S.angle+orbit)/(PI/4)))+'em)'
  let objective=S.chapter===20&&S.won.length===2&&S.loot.length===trophies.length&&S.towers.length===watch.length&&S.visit.length===isles.length?['Alle Schätze geborgen','Die sieben Meere gehören dir.']:arc[S.chapter]
  if(multi)objective=storySet.objective()
+ if(S.mark?.rescue&&S.signal===1)objective=['Drei kurze Blitze','Folge dem Licht und rette Sela am Ruder mit E.']
+ if(S.mark?.rescue&&S.signal===2)objective=['Sela an Bord','Bringe Sela zu Fen in der Werft von Port Azura.']
  if(S.chapter===12||S.training)objective=['Feuerstraße · '+S.race.gate+'/8',S.race.gate?'Noch '+Math.ceil(85-S.race.time)+' Sekunden':'Fahr durch das erste Tor, um die Zeit zu starten.']
  const post=forts.near()
  if(post&&(post.state.stage!==4||dist(post,S)<=10)){
@@ -1410,6 +1461,7 @@ function hud(dt){
  }else if(!S.aboard&&!ladder&&w&&dist(w,S)<14&&grounded<w.top-.5)marker('poi',w,'Leiter',true)
  else if(!sailing&&!challenge&&!stroll&&n&&dist(n,S)<24&&n!==q)marker('poi',n,n.name+' · '+['Hafen','Handel','Werft'][n.role],true)
  else if(!sailing&&!stroll&&p&&dist(p,S)<13&&p!==q)marker('poi',p,'Truhe',true)
+ else if(sailing&&S.signal===1&&dist(S,signalQuest.point)<85)marker('poi',signalQuest.point,'Notsignal · '+Math.ceil(dist(S,signalQuest.point))+' m',true)
  else marker('poi',null)
  const boat=riding()?crew.remote.boat:S.boat
  let e=challenge?challenge.enemy:(sailing||riding())?reef(96)||nearest(enemies,boat,f=>!f.cleared):nearest(foes,S)
@@ -1429,7 +1481,10 @@ function hud(dt){
  }
  if(e?.disabled&&!challenge&&show&&dist(S,e)>=20&&!cargo)prompt='Auf 20 m nähern · '+key('E')+' Entern　'+key('F')+' Versenken'
  if(canRide())prompt=(prompt?prompt+'　':'')+key('K')+' Crew-Schiff'
- if(riding())prompt=key('F')+' Feuern　'+key('R')+' Reparieren　'+key('G')+' Zurück'
+ if(riding())prompt=key('F')+' Feuern　'+key('G')+' Zurück'
+ const onboard=S.aboard&&!challenge,damage=deckDamage(),o=leak()
+ damagePanel(onboard,damage,o,care,S.wood,cam,o&&hammerSpot(o,riding()?1+crew.remote.tier*.1:S.boat.scale),t)
+ if(stroll&&o)prompt=care.pending?'Crew bestätigt Reparatur …':care.job?'Flicken · '+Math.floor(100*care.job.progress)+' %':o.ready?key('R')+' Halten · '+(S.wood?'1 Eichenbrett':'Segeltuch · langsamer'):o.name+' · '+Math.ceil(o.distance)+' m　'+key('R')+' Leck zeigen'
  if(show&&e.wind>.196&&e.wind<.48)prompt=key('X')+' Jetzt parieren!'
  html('action',prompt)
  let tips=sailing?[['W S','Fahrt'],['A D','Ruder'],['F','Feuer'],['R','Reparatur'],['G','Deck'],[show?'E':'T',show?'Entern':'Angeln']]:
@@ -1458,14 +1513,14 @@ function loop(ms){
   if(autoQ!==newQ){autoQ=newQ;resize()}
  }
  t+=dt;quake=max(0,quake-dt*1.36)
- if(riding()&&!crew.remote?.helm){
+ if(riding()&&!crew.remote?.aboard){
   const r=crew.remote,prize=enemies.find(e=>e.uid===r?.world.board)
   independentDeck()
   if(r?.boarding&&prize)board(prize,true)
   else if(r&&!r.aboard&&!r.boarding)rendezvous(true)
  }
  if(riding()){
-  mate.update(t,dt,crew.remote,vessel)
+  mate.update(t,dt,crew.remote,vessel,!!crew.remote.dock.open)
   const next=-mate.boat.rotation.y,change=wrap(next-stroll.bearing)
   S.angle+=change;face+=change;stroll.bearing=next
  }
@@ -1481,17 +1536,18 @@ function loop(ms){
    }
   }
   if(!riding())mate.update(t,dt,r,vessel)
-  if(r?.ride&&S.aboard&&!challenge&&!stroll&&dist(S.boat,r)<13){
+  if(r?.ride&&S.aboard&&!challenge&&dist(S.boat,r)<13){
    if(r.gunSignal>gunReceived){
     gunReceived=r.gunSignal
     if(ms>gunReady&&!reef(96)){gunReady=ms+1170;cannon(true)}
    }
-   if(r.repairSignal>repairReceived){
-    repairReceived=r.repairSignal;S.boat.hp=min(armor(),S.boat.hp+45);toast('Deine Crew repariert den Rumpf!',2)
-   }
+
   }
   if(r&&!crew.host){S.clock=r.clock;S.weather=r.weather}
  }
+ wake.update(t,dt,vessel,S.boat.scale,dist(S,S.boat)<250)
+ const friend=crew.remote
+ friendWake.update(t,dt,mate.boat,1+(friend?.tier||0)*.1,!!friend&&dist(S,friend.boat)<250)
  animateWorld(dt);updateParticles(dt);view(dt);render(dt)
  if(crew.connected)talkBox.update(ms,crew.remote,reef()||crew.target,crew.leg,!!reef(),S.angle+orbit,mate.anchor,cam,nextAid)
  if(mode==='play')hud(dt)
@@ -1532,7 +1588,7 @@ function settings(){
  panel('Einstellungen','<label class="row">Grafik<select id="quality">'+['Sparsam','Ausgewogen','Automatisch','Hoch'].map((l,i)=>'<option value="'+i+'" '+(i===opts.quality?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+['master','music','sfx','sensitivity'].map((k,i)=>'<label class="row">'+['Gesamtlautstärke','Musik','Effekte & Umwelt','Mausempfindlichkeit'][i]+'<input type="range" min="'+(i===3?.2:0)+'" max="'+(i===3?2:1)+'" step=".05" id="'+k+'" value="'+opts[k]+'"></label>').join('')+choice('mute',opts.muted?'Ton einschalten':'Stummschalten',icon('sound'))+choice('full','Vollbild umschalten',icon('full'))+choice('credits','Mitwirkende & Lizenzen')+gold('back','Zurück'),'settings')
 }
 function help(){
- panel('Steuerung','<div class="split"><div><h3>An Land</h3>'+[['Bewegen · Schwimmen','W A S D'],['Sprint · Schneller schwimmen','Shift'],['Sprunghöhe · Klettern halten','Leertaste'],['Sprechen · Öffnen · An Bord','E'],['Säbelkombination · Konter','F / Linksklick'],['Ausweichen','Q'],['Blocken · rechtzeitig parieren','X'],['Beutel einsammeln','B'],['Obst essen','R']].map(([l,k])=>row(l,key(k))).join('')+'</div><div><h3>Auf See</h3>'+[['Fahrt · Rückwärts','W / S'],['Ruder legen','A / D'],['Deck erkunden · ans Ruder','G'],['Volle Segel','Shift'],['Kanonen · Zielautomatik','F / Linksklick'],['Entern · Von Bord','E'],['Rumpf reparieren','R'],['Kampfkamera ein / aus','C'],['Angeln · Haken einholen','T / B'],['Kamera drehen','Maus ziehen']].map(([l,k])=>row(l,key(k))).join('')+'</div></div><p>Sobald ein Schiff manövrierunfähig ist, stoppt das Dauerfeuer. Fahre auf 20 m heran und drücke E. Besiege die Besatzung und öffne beide Truhen. G bringt dich zurück. Mit einem weiteren Feuerbefehl versenkst du die Prise. B birgt Fässer in 33 m Reichweite.</p><p>Halte die rechte Maustaste gedrückt und ziehe zum Umsehen. Nutze das Mausrad zum Zoomen, an Land auch ← und → zum Drehen. Mit Umschalt + E springst du auch nahe der Küste direkt ins Wasser. Niedrige Felsen lassen sich mit gedrückter Leertaste erklimmen.</p><p>'+key('M')+' Seekarte &nbsp; '+key('I')+' Inventar &nbsp; '+key('J')+' Logbuch &nbsp; '+key('Esc')+' Pause &nbsp; '+key('H')+' Anzeigen ausblenden</p>'+gold('back','Zurück'),'help','wide')
+ panel('Steuerung','<div class="split"><div><h3>An Land</h3>'+[['Bewegen · Schwimmen','W A S D'],['Sprint · Schneller schwimmen','Shift'],['Sprunghöhe · Klettern halten','Leertaste'],['Sprechen · Öffnen · An Bord','E'],['Säbelkombination · Konter','F / Linksklick'],['Ausweichen','Q'],['Blocken · rechtzeitig parieren','X'],['Beutel einsammeln','B'],['Obst essen','R']].map(([l,k])=>row(l,key(k))).join('')+'</div><div><h3>Auf See</h3>'+[['Fahrt · Rückwärts','W / S'],['Ruder legen','A / D'],['Deck erkunden · ans Ruder','G'],['Volle Segel','Shift'],['Kanonen · Zielautomatik','F / Linksklick'],['Entern · Von Bord','E'],['Zum Leck · Vor Ort halten','R'],['Kampfkamera ein / aus','C'],['Angeln · Haken einholen','T / B'],['Kamera drehen','Maus ziehen']].map(([l,k])=>row(l,key(k))).join('')+'</div></div><p>R bringt dich vom Ruder aufs Deck. Lauf zum markierten Leck und halte dort R. Ein Brett dichtet es ab. Ohne Holz geht es mit Segeltuch langsamer. G bringt dich ans Ruder zurück. In der Werft ersetzt Fen geflickte Planken.</p><p>Sobald ein Schiff manövrierunfähig ist, stoppt das Dauerfeuer. Fahre auf 20 m heran und drücke E. Besiege die Besatzung und öffne beide Truhen. G bringt dich zurück. Mit einem weiteren Feuerbefehl versenkst du die Prise. B birgt Fässer in 33 m Reichweite.</p><p>Halte die rechte Maustaste gedrückt und ziehe zum Umsehen. Nutze das Mausrad zum Zoomen, an Land auch ← und → zum Drehen. Mit Umschalt + E springst du auch nahe der Küste direkt ins Wasser. Niedrige Felsen lassen sich mit gedrückter Leertaste erklimmen.</p><p>'+key('M')+' Seekarte &nbsp; '+key('I')+' Inventar &nbsp; '+key('J')+' Logbuch &nbsp; '+key('Esc')+' Pause &nbsp; '+key('H')+' Anzeigen ausblenden</p>'+gold('back','Zurück'),'help','wide')
 }
 function mapView(){
  panel('Die vergessenen Meere','<div class="mapLayout"><canvas id="chart" width="1320" height="1060"></canvas><div class="chartTools"><h3>Kartenkurs</h3><div id="mapHint"></div><div class="scale"><button id="minus" aria-label="Verkleinern">−</button><b id="factor"></b><button id="plus" aria-label="Vergrößern">+</button></div><button class="choice" id="centerMap">Mein Standort</button><button class="choice" id="focusMap">Aufgabe zeigen</button><button class="choice" id="fortMap">Festungen · '+forts.forts.filter(f=>f.state.stage===4).length+'/7</button>'+(crew.connected?'<button class="choice" id="mateMap">Crew zeigen · Violett</button><button class="choice" id="matePin">Crew-Ziel übernehmen</button>':'')+'<button class="choice" data-a="unmark">Markierung löschen</button><small>Zum Markieren klicken, zum Verschieben ziehen. Mausrad zum Zoomen.</small><h4>Legende</h4><small>Rote Burg · Feind<br>Türkise Burg · Dein Gebiet<br>Gold · Aufgabe<br>Türkis · Eigene Position<br>Rot · Gegner und Wegpunkt<br>Goldenes Schiff · Enterbereit<br>Fass · Bergungsgut</small></div></div>','map','wide')
@@ -1541,7 +1597,7 @@ function mapView(){
   let lim=1195*(1-1/view.zoom)
   view.x=clamp(view.x,-lim,lim);view.z=clamp(view.z,-lim,lim)
   if($('matePin'))$('matePin').disabled=!crew.remote?.mark
-  pin=drawMap(canvas,{...S,mate:crew.remote,mapExtras:storySet.extras()},quest(),enemies,view)
+  pin=drawMap(canvas,{...S,mate:crew.remote,mapExtras:storySet.extras().concat(S.signal===1?[signalQuest.point]:[])},quest(),enemies,view)
   $('factor').textContent=view.zoom+'×'
   $('mapHint').textContent=S.mark?'Wegpunkt · '+Math.round(dist(S,S.mark))+' m':S.visit.length+' / '+isles.length+' Inseln'
  }
@@ -1612,19 +1668,21 @@ function journal(id='bag'){
  let s='<div class="tabs">'+tabs.map(([a,l])=>'<button data-a="'+a+'" class="'+(id===a?'sel':'')+'">'+l+'</button>').join('')+'</div>'
  const left='<div class="split"><div>',right='</div><div>',end='</div></div>'
  let next=milestones[rank()+1]
- if(id==='bag')s+=left+'<h3>Reisegepäck</h3>'+row('Gold',S.gold)+row('Mangofrüchte',S.fruit)+row('Eichenholz',S.wood)+row('Mondperlen',S.pearls)+row('Schatzkarte',S.chart?'Vollständig':'Fragmente')+right+'<h3>Ausrüstung</h3>'+row('Klinge',['Entersäbel','Korallenklinge','Nachtstahl'][S.sword])+row('Leben',S.hp+' / '+life())+row('Kanonen','Stufe '+(S.gun+1))+row('Rumpf',S.boat.hp+' / '+armor())+row('Ruheort',nearest(isles,S).name)+end+'<p>Finde Basko auf der Hafenstraße, um Klingen zu tauschen, Vorräte zu kaufen und Perlen zu verkaufen.</p>'+choice('use',S.aboard&&!challenge?'Holz zur Reparatur nutzen':'Eine Mango essen',key('R'))
+ if(id==='bag')s+=left+'<h3>Reisegepäck</h3>'+row('Gold',S.gold)+row('Mangofrüchte',S.fruit)+row('Eichenholz',S.wood)+row('Mondperlen',S.pearls)+row('Schatzkarte',S.chart?'Vollständig':'Fragmente')+right+'<h3>Ausrüstung</h3>'+row('Klinge',['Entersäbel','Korallenklinge','Nachtstahl'][S.sword])+row('Leben',S.hp+' / '+life())+row('Kanonen','Stufe '+(S.gun+1))+row('Rumpf',S.boat.hp+' / '+armor())+row('Ruheort',nearest(isles,S).name)+end+'<p>Finde Basko auf der Hafenstraße, um Klingen zu tauschen, Vorräte zu kaufen und Perlen zu verkaufen.</p>'+choice('use',S.aboard&&!challenge?'Leck an Deck suchen':'Eine Mango essen',key('R'))
+ if(id==='story')s+=signalQuest.log()
  if(id==='story'&&multi)s+=storySet.journal()+choice('map','Seekarte öffnen',key('M'))
  else if(id==='story'){
   let pieces=[S.loot.includes(0)?'Goldener Klöppel':'',S.loot.includes(2)?'Siegel der Tiefe':'',S.loot.includes(3)?'Siegel des Lichts':'',S.won.includes(0)?'Glocke der Morgenrot':''].filter(Boolean)
   s+='<h3>'+arc[S.chapter][0]+'</h3><p>'+arc[S.chapter][1]+' '+hints[S.chapter]+'</p>'+row('Geborgen',pieces.join(' · ')||'Noch nichts')+row('Schätze',S.loot.length+' / '+trophies.length)+row('Aussichtspunkte',S.towers.length+' / '+watch.length)+row('Seeungeheuer',S.won.length+' / 2')+row('Versenkt · Geentert · Ausgeräumt',S.sunk+' · '+S.boarded+' · '+(S.plundered||0))+row('Fässer geborgen · Fische gefangen',(S.hauled||0)+' · '+(S.fish||0))+(S.ending?row('Ausgang',S.ending):'')+(S.contract?row('Kurierfahrt',isles[S.contract.to].name):'')+(S.lastFish?row('Letzter Fang',S.lastFish):'')+(S.record?row('Bestzeit Feuerstraße',S.record.toFixed(1)+' s'):'')+'<h3>Nebenaufträge</h3><p>'+(S.job===2?'✓ Die rote Prise':S.job===1?'Die rote Prise · Entere ein Schiff und melde dich bei Nela in Krähenwacht.':'Sprich mit Nela in Krähenwacht.')+'<br>'+(S.delivery===2?'✓ Perlen für Inés':S.delivery===1?'Perlen für Inés · Bringe 5 Mondperlen nach Nebelwacht.':'Inés in Nebelwacht sucht einen Kurier.')+'</p>'+choice('map','Seekarte öffnen',key('M'))
  }
  if(id==='skills')s+=row('Ruhm',S.xp+(next?' / '+next:' · Höchster Rang'))+row('Verfügbare Punkte',pts())+'<p>Du erhältst mit jedem neuen Rang einen Punkt. Jede Stufe setzt die vorige voraus.</p>'+['Klingenkunst · +9 Schaden','Zähigkeit · +20 Leben','Rückenwind · schneller laufen und segeln'].map((l,i)=>choice('skill'+i,l,'◆'.repeat(S.skill[i])+'◇'.repeat(3-S.skill[i]),!pts()||S.skill[i]>=3)).join('')+'<h4>Rangfolge</h4>'+titles.map((l,i)=>i===rank()?'<b style="color:var(--gold)">'+l+'</b>':l).join(' · ')
- if(id==='fleet')s+='<h3>'+ships[S.tier]+'</h3>'+row('Geschütze',2+S.tier+' pro Salve')+row('Rumpfstärke',armor())+row('Ausbau der Kanonen',S.gun+' / 3')+row('Panzerung',S.hull+' / 3')+'<h3>Besatzung</h3>'+(S.crew.map(i=>row(crewNames[i],['+3 Knoten','+7 Schaden','+25 Reparatur'][i])).join('')||'<p>Du segelst allein. Käpt’n Fen vermittelt dir in jedem Hafen eine Crew.</p>')+'<p>Ein neues Schiff und Verbesserungen erhältst du in der Werft. Deine Ausrüstung zieht mit um.</p>'
+ if(id==='fleet')s+='<h3>'+ships[S.tier]+'</h3>'+row('Geschütze',2+S.tier+' pro Salve')+row('Rumpfstärke',armor())+row('Ausbau der Kanonen',S.gun+' / 3')+row('Panzerung',S.hull+' / 3')+row('Takelage',S.rig+' / 3')+row('Schutzplatten',S.plate+' / 3')+row('Werkzeug',S.kit+' / 3')+row('Lecks geflickt',S.repairs||0)+'<h3>Besatzung</h3>'+(S.crew.map(i=>row(crewNames[i],['+3 Knoten','+7 Schaden','+25 Reparatur'][i])).join('')||'<p>Du segelst allein. Käpt’n Fen vermittelt dir in jedem Hafen eine Crew.</p>')+'<p>Ein neues Schiff und Verbesserungen erhältst du in der Werft. Deine Ausrüstung zieht mit um.</p>'
  panel('Kapitänsbuch',s,'journal','wide');tab=id;if(id==='look')portrait()
 }
 function talk(n){
  activeNpc=n
  if(n.role===1)return shop()
+ if(signalQuest.deliver(n))return
  if(n.role===2)return yard()
  if(storySet.talk(n))return
  if(n.port===4){
@@ -1660,11 +1718,15 @@ function shop(){
 }
 function yard(){
  actions={}
- panel('Fens Werft',row(ships[S.tier],S.gold+' Gold')+(S.tier<2?offer('upgrade',ships[S.tier+1]+' · größerer Rumpf, eine Kanone mehr',280+S.tier*240,()=>{S.tier++;S.boat.hp=armor();launchShip()}):row('Flotte','Größtes Schiff erworben'))+offer('gun','Kanonen verbessern · '+S.gun+'/3',105+S.gun*65,()=>S.gun++,S.gun===3)+offer('hull','Panzerung verstärken · '+S.hull+'/3',80+S.hull*52,()=>{S.hull++;S.boat.hp+=35},S.hull===3)+'<h3>Crew anheuern</h3>'+crewNames.map((name,i)=>S.crew.includes(i)?row(name,'An Bord'):offer('crew'+i,name+' · '+['Tempo','Schwertkampf','Reparatur'][i],120+i*15,()=>{S.crew.push(i);launchShip()})).join('')+gold('close','Werft verlassen'),'yard')
+ shipyard({S,ships,crewNames,armor,offer,launchShip,panel,gold,row,refit:care.refit})
 }
 
-
 function handle(a){
+ if(a==='signalRoute'){
+  const p=signalQuest.target()
+  if(p)S.mark={x:p.x,z:p.z,rescue:true}
+  close();return
+ }
  if(a==='hunt'&&raid){close();raid.start();S.mark={x:raid.boss.x,z:raid.boss.z};return}
  if(a==='studio'||a==='crewLook')return editPirate()
  if(a==='crewBoard'){close();return boardMate()}
@@ -1794,5 +1856,7 @@ $('view').onpointermove=e=>{
 addEventListener('pointerup',e=>{drag=null;keys.delete('Mouse')})
 $('view').onwheel=e=>{if(mode==='play')zoom=clamp(zoom+e.deltaY*.001,.51,1.58)}
 if(invitation){try{history.replaceState(null,'',location.href.split('#')[0])}catch{}openCrew()}
-if(DEBUG)globalThis.testgame={fleet:()=>enemies.map(({uid,x,z,hp,disabled,i})=>({uid,x,z,hp,disabled:!!disabled,i})),coop:()=>multi&&inGame,get forts(){return forts.forts},get hunt(){return raid?.boss},get remote(){return crew.remote},get state(){return S},get mode(){return mode},get data(){return {t,tour,grounded,mode,challenge:!!challenge,stroll:!!stroll,swimming,walk,air,landing,fall,roll,attack,combo,metres,deckLift,climbing,stats:renderer?.info.render}},step:(count,dt=1/60)=>{for(let i=0;i<count&&mode==='play';i++){t+=dt;update(dt);animateWorld(dt);view(dt)}hud(dt)},render:()=>{instant=true;syncActor(.016);view(.016);render(.016)},isles,keys,get actors(){return {storySet,watch,seabed,hero,foes,npcs,enemies,trophies,challenge,stroll,vessel,hull}},tele(x,z,a=0){S.x=x;S.z=z;S.angle=face=a;if(S.aboard){S.boat.x=x;S.boat.z=z;S.boat.a=a}velocity=0;grounded=ground(S);instant=true},handle,interaction,close,save,hullClearance,boomLimit,deckClamp,independentDeck,ground,coast,quest,begin,board,heal,strike,progress,draw:()=>renderer.domElement.toDataURL(),cam:()=>cam}
-
+if(DEBUG)globalThis.testgame={hitShip(damage,side,index){
+ const b=S.boat,z=stations[index].z*b.scale
+ harm(damage,true,boatPoint(b,side*33,z),boatPoint(b,0,z))
+},get job(){return care.job},fleet:()=>enemies.map(({uid,x,z,hp,disabled,i})=>({uid,x,z,hp,disabled:!!disabled,i})),coop:()=>multi&&inGame,get forts(){return forts.forts},get hunt(){return raid?.boss},get remote(){return crew.remote},get state(){return S},get mode(){return mode},get data(){return {t,tour,grounded,mode,challenge:!!challenge,stroll:!!stroll,swimming,walk,air,landing,fall,roll,attack,combo,metres,deckLift,climbing,stats:renderer?.info.render}},step:(count,dt=1/60)=>{for(let i=0;i<count&&mode==='play';i++){t+=dt;update(dt);animateWorld(dt);view(dt)}hud(dt)},render:()=>{instant=true;syncActor(.016);view(.016);render(.016)},isles,keys,get actors(){return {storySet,watch,seabed,hero,foes,npcs,enemies,trophies,challenge,stroll,vessel,hull}},tele(x,z,a=0){S.x=x;S.z=z;S.angle=face=a;if(S.aboard){S.boat.x=x;S.boat.z=z;S.boat.a=a}velocity=0;grounded=ground(S);instant=true},handle,interaction,close,save,hullClearance,boomLimit,deckClamp,independentDeck,ground,coast,quest,begin,board,heal,strike,progress,draw:()=>renderer.domElement.toDataURL(),cam:()=>cam}

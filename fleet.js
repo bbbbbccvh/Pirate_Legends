@@ -12,8 +12,8 @@ export function validSea(w,host){
  if(!w||!int(w.story,31)||!int(w.board)||!ids(w.kills,32)||!ids(w.loot,32)||!ids(w.taken,256)||
     !ids(w.posts,7)||!w.posts.every(n=>n<=4)||!ids(w.picked,32))return false
  if(host)return rows(w.prizes,48,([id,left,mask,sunk])=>int(id)&&int(left,2)&&int(mask,3)&&int(sunk,1))
- return rows(w.ships,48,([id,i,x,z,a,hp,flags,left,mask])=>
-   int(id)&&Number.isInteger(i)&&i>=-2&&i<=20&&pos(x)&&pos(z)&&pos(a)&&int(hp,600)&&int(flags,3)&&int(left,3)&&int(mask,3))&&
+ return rows(w.ships,48,([id,i,x,z,a,hp,flags,left,mask,open])=>
+   int(id)&&Number.isInteger(i)&&i>=-2&&i<=20&&pos(x)&&pos(z)&&pos(a)&&int(hp,600)&&int(open,63)&&int(flags,3)&&int(left,3)&&int(mask,3))&&
    rows(w.wrecks,16,([id,x,z,a,scuttled])=>int(id)&&pos(x)&&pos(z)&&pos(a)&&int(scuttled,1))&&
    rows(w.fire,12,([n,id,x,z,tx,tz,guest])=>int(n)&&int(id)&&[x,z,tx,tz].every(pos)&&int(guest,1))&&
    rows(w.boxes,6,([id,x,z])=>int(id)&&pos(x)&&pos(z))
@@ -33,7 +33,7 @@ export function sharedSea({S,enemies,spawnRaider,foes,forts,defeatGuard,crates,s
    return world
   }
   world.ships=enemies.map(e=>[identify(e),e.boss?-1-e.type:e.i,round(e.x),round(e.z),+wrap(e.a).toFixed(4),
-   Math.ceil(e.hp),(e.disabled?1:0)|(e.cleared?2:0),e.left??3,e.lootMask||0])
+   Math.ceil(e.hp),(e.disabled?1:0)|(e.cleared?2:0),e.left??3,e.lootMask||0,e.open||0])
   world.boxes=crates.map(c=>[identify(c),round(c.x),round(c.z)])
   return {...world,wrecks,fire}
  }
@@ -84,7 +84,7 @@ export function sharedSea({S,enemies,spawnRaider,foes,forts,defeatGuard,crates,s
   }
   for(const [id,x,z] of w.boxes)if(!picked.has(id)&&!crates.some(c=>c.uid===id))spawnCrate(x,z).uid=id
   const alive=new Set()
-  for(const [id,i,x,z,a,hp,flags,left,mask] of w.ships){
+  for(const [id,i,x,z,a,hp,flags,left,mask,open] of w.ships){
    alive.add(id)
    let e=byId(id)
    if(!e){
@@ -92,7 +92,7 @@ export function sharedSea({S,enemies,spawnRaider,foes,forts,defeatGuard,crates,s
     e=spawnRaider(x,z,i);e.uid=id;e.a=a
     if(dist(e,S)<95)toast('Hinterhalt! Segel voraus.')
    }
-   e.goal={x,z,a};e.hp=hp
+   e.goal={x,z,a};e.hp=hp;e.open=open
    if(flags&1&&!e.disabled){
     e.disabled=true;e.model.children[1].visible=false
     if(dist(S,e)<105){hold();play('bell');toast('Manövrierunfähig · Entern oder erneut F drücken',4)}

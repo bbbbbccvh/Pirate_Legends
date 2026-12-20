@@ -1,3 +1,4 @@
+import {validDock} from './carpentry.js'
 import {validSea} from './fleet.js'
 import {connect} from './mqtt-vendor.js'
 import {dist,isles} from './world.js'
@@ -6,7 +7,7 @@ const code=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>alphabet[
 const route=[1,2,3]
 const valid=(x,a,b)=>Number.isFinite(x)&&x>=a&&x<=b
 function validState(r,host){
- if(!r||!r.boat||!validSea(r.world,host))return false
+ if(!r||!r.boat||!validDock(r.dock)||!validSea(r.world,host))return false
  const f=r.foe,hits=r.hit
  if(f&&f.id<0&&(!valid(f.px,-6,6)||!valid(f.pz,-10,10)||!valid(f.dealt,0,1000)))return false
  if(f&&(!Number.isInteger(f.id)||!valid(f.x,-1220,1220)||!valid(f.z,-1220,1220)||!valid(f.yaw,-1e6,1e6)||!valid(f.wind,0,1)||!valid(f.walk,0,1)||!Number.isInteger(f.combo)||!valid(f.combo,0,5)))return false
@@ -15,7 +16,7 @@ function validState(r,host){
  for(const s of r.salvos)if(!s||!Number.isInteger(s.tier)||!valid(s.tier,0,2)||!Number.isSafeInteger(s.n)||!Number.isSafeInteger(s.id)||!Number.isInteger(s.gun)||!valid(s.gun,0,3)||![s.x,s.z,s.tx,s.tz].every(v=>valid(v,-1350,1350)))return false
  if(!valid(r.hull,0,500)||!valid(r.maxHull,1,500))return false
  if(r.ride!=null&&(!valid(r.ride.x,-5,5)||!valid(r.ride.z,-8,8)||!valid(r.ride.a,-3.15,3.15)||!Number.isInteger(r.ride.tier)||!valid(r.ride.tier,0,2)))return false
- if(r.gunSignal!=null&&(!Number.isSafeInteger(r.gunSignal)||!Number.isSafeInteger(r.repairSignal)))return false
+ if(r.gunSignal!=null&&(!Number.isSafeInteger(r.gunSignal)))return false
  if(r.nick!=null&&(typeof r.nick!=='string'||r.nick.length>16))return false
  if(r.say!=null&&(typeof r.say.body!=='string'||r.say.body.length>160))return false
  if(['beard','ornament','hairStyle','sword'].some((k,i)=>r[k]!=null&&(!Number.isInteger(r[k])||!valid(r[k],0,[3,3,2,2][i]))))return false
@@ -62,7 +63,7 @@ export function online(read,changed,complete,receive){
   p.on('connect',async()=>{
    try{
     const key=await crypto.subtle.importKey('raw',await hash('seas-data-'+secret),'AES-GCM',false,['encrypt','decrypt'])
-    const topic='piratelegends/v2/'+Array.from((await hash('seas-room-'+secret)).slice(0,16),v=>v.toString(16).padStart(2,'0')).join('')+'/'
+    const topic='piratelegends/v3/'+Array.from((await hash('seas-room-'+secret)).slice(0,16),v=>v.toString(16).padStart(2,'0')).join('')+'/'
     const out=topic+(host?'a':'b'),dest=topic+(host?'b':'a')
     if(p!==peer)return
     async function send(){
@@ -106,4 +107,3 @@ export function online(read,changed,complete,receive){
  return {start,stop,get room(){return room},get remote(){return remote},get status(){return status},
   get active(){return !!peer},get host(){return host},get connected(){return connected},get leg(){return leg},get target(){return isles[route[leg]]}}
 }
-

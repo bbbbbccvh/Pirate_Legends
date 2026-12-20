@@ -1,0 +1,18 @@
+#bilge{position:absolute;top:39%;right:2.5vw;display:flex;align-items:center;gap:.45em;padding:.6em .9em .6em .5em;background:linear-gradient(112deg,#061724dc,#0b2533f5);border:1px solid #efc57985;border-right:3px solid #f59153;color:#ffefce;box-shadow:0 6px 15px #04182740}
+#bilge[hidden],#leakPin[hidden]{display:none}
+#bilge svg{width:3.4em;height:auto}
+#bilge g{fill:#4ca6aa;stroke:#0e3441}
+#bilge g path{stroke:none}
+#bilge g.sealed{fill:#ffe08b;stroke:#ae6c40}
+#bilge g.breached{fill:#d23a31;stroke:#ffb772;animation:openLeak 1.15s ease-in-out infinite alternate}
+#bilge g.breached path{stroke:#fff2b0}
+@keyframes openLeak{to{fill:#ff7f2e;stroke-width:3}}
+#bilge b{font:700 1.05em var(--head);color:#ffc773;display:block}
+#bilge small,#bilge strong{display:block;white-space:nowrap;font-size:.88em}
+#bilge strong{color:#ffe5ac}
+#bilge .tide{margin:.22em 0 .36em;height:.31em;background:#6085986b;width:8em}
+#bilge i{display:block;height:100%;background:#4fdfec}
+#bilge.critical{border-color:#f65740}
+#bilge.critical i{background:#ff6836}
+#leakPin{position:absolute;transform:translate(-50%,-100%);filter:drop-shadow(0 2px 3px #000b);width:2.6em}
+@media(max-width:750px){#bilge{font-size:.84em;top:29%}#bilge svg{width:2.8em}}

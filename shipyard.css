@@ -1,0 +1,63 @@
+.panel.shipyard{width:min(61rem,94vw);padding:1.15rem 1.8rem 1.4rem}
+.shipyard h2{margin-bottom:.55em}
+.dockLayout{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,5fr);gap:1.75rem}
+.dockStatus{display:flex;align-items:center;justify-content:space-between;gap:.45em;font-variant-numeric:tabular-nums}
+.dockStatus h3{margin:0}
+.dockStatus b{color:var(--gold);font-size:1.12em}
+.dockStatus svg{width:1.48em;height:1.48em;margin-right:.16em}
+.dockStats{background:#03192399;padding:.92rem 1rem;border:1px solid #bd975763;display:flex;flex-direction:column}
+.dockStats .dockStatus span{font-size:.92em;color:#cae2dd}
+.dockStats .alarm span{color:#ffb48e}
+.dockChart{display:grid;place-items:center;flex:1;margin:.68em 0;position:relative;background:radial-gradient(ellipse,#276769b3,transparent 71%),linear-gradient(90deg,#97d5ce0e 1px,transparent 1px) center/1.3em 1.3em,linear-gradient(#97d5ce0e 1px,transparent 1px) center/1.3em 1.3em}
+.dockChart small{position:absolute;margin:0;text-transform:uppercase;letter-spacing:.18em;font-size:.73em;color:#bbdcd5}
+.dockChart small:first-child{top:0}
+.dockChart small:last-child{bottom:0}
+.dockPlan{width:95%;height:auto;max-height:10em;filter:drop-shadow(0 .22em .13em #0007)}
+.dockBar{height:.54rem;background:#08151e;border:1px solid #ccaf7388;margin:.35rem 0 .28rem;padding:1px}
+.dockBar i{display:block;height:100%;background:linear-gradient(90deg,#16888e,#83f7d1)}
+.dockGear,.dockOrders{display:grid;gap:.36em;margin-top:.55em}
+.dockOrders{margin-top:.88em}
+.shipyard .choice,.dockDone{margin:0;padding:.52em .76em;min-height:3.38rem;gap:.45em;background:linear-gradient(94deg,#1d4953,#133942);border:1px solid #91c8be29;border-left:2px solid #dfb262}
+.shipyard .choice>span:first-child{display:grid;grid-template-columns:auto 1fr;column-gap:.6em;align-items:center}
+.shipyard .choice>span:first-child svg{grid-row:1/3;margin:0;width:2.17em;height:2.17em}
+.shipyard .choice b{display:flex;align-items:center;gap:.75em}
+.shipyard .choice small,.dockDone small{display:block;margin:0;line-height:1.2;font-size:.89em;color:#c6dfd8;font-variant-numeric:tabular-nums}
+.shipyard .choice:hover:enabled,.shipyard .choice:focus-visible{background:linear-gradient(94deg,#296270,#21515c);border-color:#f8cb74;transform:translateX(2px)}
+.shipyard .choice:disabled{opacity:1;border-left-color:#7b887e;background:#12313b;filter:none;color:#d9e3da}
+.shipyard .choice:disabled>span+span{color:#dda386}
+.shipyard .choice:disabled:has(.dockPips .lit:nth-child(3))>span+span{color:#91e7cd}
+.dockPips{display:inline-flex;gap:.22em}
+.dockPips i{width:.68em;height:.39em;background:#092531;transform:skewX(-19deg);border:1px solid #6ba29f}
+.dockPips i.lit{background:linear-gradient(#ffedb2,#e7a54c);border-color:#ebb667;box-shadow:0 0 .35em #ffba4844}
+.dockCrew{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.36em}
+.shipyard .dockCrew .choice,.dockDone{display:flex;align-items:center;justify-content:center;text-align:center;flex-direction:column;gap:.12em;padding:.48em .18em}
+.shipyard .dockCrew .choice>span:first-child{display:block}
+.shipyard .dockCrew b{justify-content:center}
+.dockDone{border-color:#67aea059;background:#133e4088;color:#8ee9cd;font-weight:700}
+.dockDone small{font-weight:500}
+.shipyard .goldBtn{max-width:23em;min-height:2.7em;margin:.78rem auto 0}
+@media(max-width:850px){
+ .panel.shipyard{padding:1.2rem}
+ .dockLayout{gap:1rem}
+ .dockStats{padding:.75rem}
+ .shipyard .choice{padding:.5em}
+ .dockStatus{flex-wrap:wrap}
+ .dockPips{gap:.15em}
+}
+@media(max-width:720px){
+ .panel.shipyard{max-width:32rem}
+ .dockLayout{grid-template-columns:minmax(0,1fr)}
+ .dockShop{min-width:0}
+ .dockCrew{grid-template-columns:1fr}
+ .shipyard .dockCrew .choice,.dockCrew .dockDone{flex-direction:row;justify-content:space-between;text-align:left;padding:.6em .9em}
+ .shipyard .dockCrew b{justify-content:start}
+}
+@media(max-width:410px){
+ .panel.shipyard{padding:1em}
+ .shipyard .choice>span:first-child svg{display:none}
+ .shipyard .choice>span:first-child{display:block}
+ .shipyard .choice b{flex-wrap:wrap;gap:.35em}
+ .shipyard .choice small{font-size:.85em}
+ .dockStats{padding:.55rem}
+ .shipyard h2{font-size:1.28rem}
+}

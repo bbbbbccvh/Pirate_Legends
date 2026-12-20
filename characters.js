@@ -119,6 +119,31 @@ function star(g,x,y,z,r,c){
     return [x+sin(u*TAU)*d,y+cos(u*TAU)*d,z*(1+.05*(1-v)),k%2?.62:1.55]
   },true)
 }
+// Built on first use, so only a pirate doing repairs needs this extra draw.
+// The origin is at the grip. Forward (-Z) is the striking face.
+function maul(root){
+  const tool=joint(root)
+  tool.name='Shipwright'
+  loft(tool,0xa75529,[[-.156,0],[-.148,.04,.034],[-.109,.032,.029],
+    [.145,.028,.025],[.29,.041,.034],[.367,.043,.039]],8)
+  stripe(tool,brass,-.133,.041,.036,.033)
+  for(let i=0;i<6;i++)stripe(tool,i%2?leather:dark,-.094+i*.034,.035,.032,.034)
+  stripe(tool,gold,.107,.035,.033,.016)
+  stripe(tool,brass,.268,.044,.038,.06)
+  // Octagonal iron head, turned poll, brass hoops and inset rivets.
+  const y=.365
+  pipe(tool,0x344259,.1,[[0,y,-.169,.001],[0,y,-.169,.084],[0,y,-.145,.097],
+    [0,y,-.098,.089],[0,y,-.07,.102],[0,y,.067,.102],[0,y,.156,.064],[0,y,.16,.001]],8)
+  pipe(tool,0x94c4d2,.098,[[0,y,-.172,.001],[0,y,-.172,.086],[0,y,-.15],[0,y,-.137]],8)
+  for(const s of [-1,1]){
+    pipe(tool,brass,.107,[[0,y,s*.047],[0,y,s*.073]],8)
+    pipe(tool,gold,.108,[[0,y,s*.051],[0,y,s*.059]],8)
+    gem(tool,gold,s*.101,y,0,.012,.038,.038,6)
+    gem(tool,0x22bdb5,s*.111,y,0,.01,.022,.022,6)
+  }
+  finish(tool)
+  return tool
+}
 const coats=[0x195069,0xae3039,0x237664,0x5c397d,0x392e3c,0xe1b870],
 skins=[0xd28a5a,0xf3b982,0x8b4935,0x603627],hairs=[0x3c2125,0x8f3c23,0xe4ad55,0xded8ce],
 presets=[[0,0,0,0],[2,1,2,1],[1,2,1,3],[5,1,3,0],[3,0,1,2],[4,1,0,1],[1,2,2,0]]
@@ -623,6 +648,7 @@ export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}
       recoil=0,lean=0,back=1,ropes=0,stagger=0,rollDir=0,wear=0
   const rung=7.6/21
   let guarding=0,ready=0,previousSpeed=0,drive=0,banking=0,support=0,jumpLead=1
+  let hammer=null,work=0,workPhase=0
   const stroke=swimPose(),swingPose=new Float32Array(8),sole=new T.Euler()
   const signals=hero.userData.motion={phase:0,step:0,gait:0}
   // Contact on a flat deck is evaluated in hero space, before ship tilt.
@@ -652,7 +678,7 @@ export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}
   }
   function animate(t=0,dt=.016,{speed=0,sprint=false,air=false,swim=false,climb=false,attack=0,dodge=0,hurt=0,lie=0,helm=false,
     velocityY=0,moveX=0,moveZ=1,dodgeAngle=0,landing=0,shipScale=1,sword:level=0,rungY=null,combo=0,block=0,defeat=0,floor=null,turn=0,
-    tension=0,load=0,flightY=0,hitSide=1,metres=null}={}){
+    tension=0,load=0,flightY=0,hitSide=1,metres=null,repair=null}={}){
     const k=first?1:ease(dt,22),slow=first?1:ease(dt,12),blend=first?1:ease(dt,17)
     tintBlade(level)
     const fallen=clamp(defeat),shock=sin(PI*clamp(fallen/.292)),kneel=smooth((fallen-.09)/.264),collapse=smooth((fallen-.27)/.39)
@@ -700,6 +726,16 @@ export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}
     const tuck=backward?0:smooth(roll/.767)
     const leap=backward?roll:0
     const lay=clamp(lie),hit=clamp(recoil),rise=sin(lay*PI)
+    // Three strokes, with a slow backswing and accelerating descent. Keep
+    // the last phase on cancellation so the wrist eases out of the pose.
+    const fixing=Number.isFinite(repair)&&!fallen&&!swim&&!air&&!climb&&!helm&&!attack&&!dodge
+    if(fixing)workPhase=clamp(repair)
+    work=mix(work,fixing?1-smooth((workPhase-.9)*10):0,first?1:ease(dt,24))
+    if(work<.001)work=0
+    const beat=workPhase % .32
+    const drop=work?(beat<=.2?clamp((beat-.093)/.107)**2:1-smooth((beat-.2)/.115)):0
+    const recoilTool=work&&beat>.2 ? .146*sin(PI*clamp((beat-.2)/.055)) : 0
+    const blow=drop-recoilTool
     const twist=.101*walk*stride
     const blink=smooth(1-abs(((t+id*.657)%4.71)-3.72)*13)
     eyes.scale.y=1-.9*max(smooth((lay-.8)*5),blink,smooth(hit),smooth(fallen*6))
@@ -709,6 +745,7 @@ export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}
     const bounce=mix(-.037-.032*stride**2,-.091-.042*fast+flight*(.117+.042*fast),jog)
     let height=hip-.018+idle*.005+walk*bounce-.068*hit-.056*steer-.143*stagger-.078*cut-.056*guard
       -.038*stanceReady-.124*load-.043*abs(banking)*walk-.036*max(0,-drive)
+    height-=work*(.235+.071*drop)
     if(rungY!==null)ropes=rungY
     else if(climb)ropes+=dt*3.1
     const depth=clamp((velocityY+7)/15)
@@ -732,7 +769,8 @@ export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}
       const flex=walk*(lift*(.101+.109*jog+.059*fast)+max(0,-sin(toe))*.225)
       const combat=stanceReady*(1-.84*walk)
       let x=step.thigh.position.x+dz*lean/max(motion,.15)+step.s*(.045+.048*steer+.059*combat)
-      let z=-dz*back-step.s*.164*combat
+      x+=step.s*.081*work
+      let z=-dz*back-step.s*(.164*combat-.135*work)
       fitBoot(step,floor,x,z,contact&&walk>.58&&lift<.04&&legsDown>.95,legsDown,lift,dt)
       step.y=.149+flex+step.rise
       step.x=step.localX-step.thigh.position.x-lateral
@@ -775,6 +813,9 @@ export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}
       -.044*stride*walk-.063*onRope*sin(ropes*PI/(2*rung))-.09*roll+.09*cut+.169*hit*hitSide-.12*lean-.23*leap*sin(rollDir)-.166*banking*walk)
     spine.rotation.y+=guard*.285
     spine.rotation.x-=.084*guard
+    spine.rotation.x-=work*(.54+.33*drop)
+    spine.rotation.y+=work*(-.27+.43*blow)
+    spine.rotation.z+=work*(.091-.145*drop)
     if(fallen){
       spine.rotation.x=mix(spine.rotation.x,.235*shock-.47*(1-collapse)-.106,kneel+shock*(1-kneel))
       spine.rotation.y=mix(spine.rotation.y,-.35*shock-.145,clamp(fallen*5))
@@ -784,6 +825,7 @@ export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}
       -spine.rotation.y*.71+.083*sin(1.43*t+id)-lay*.39-.27*lean-.28*banking,.04*sin(t*1.64)-.057*cut+.073*banking)
     if(wet>.001)stroke.body(root,spine,head)
     head.rotation.x+=.28*shock-.138*kneel
+    head.rotation.x+=work*(.21*drop-.082)
     head.rotation.z+=(hat===1?.439:.074)*collapse
     mane.rotation.set(-.093+.087*wind-.449*walk-.803*wet+.28*tuck,.08*stride*walk+.19*banking,.133*wind+.125*walk*stride+.21*banking)
     drape(mane,.46+.35*walk+.25*steer+.16*jump,t*6.4+.22*wind)
@@ -851,6 +893,10 @@ export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}
       if(s>0)grip(side,swingPose[0],swingPose[1],swingPose[2],cut,.76)
       grip(side,s>0?.26:-.161,s>0?1.032:1.191,-.452,guard,.83)
       grip(side,s*.370*shipScale,1.18*shipScale,-.587*shipScale,steer,.68)
+      if(work){
+        if(s>0)grip(side,.407-.193*blow,1.364-.871*blow,-.426-.237*blow-.182*sin(PI*blow),work,.84)
+        else grip(side,-.218,.612-.104*drop,-.674,work,.72)
+      }
       if(wet>.001)stroke.arm(side)
       if(onRope>.001){
         const h=rungTarget(ropes,1.421,s<0?2:0)
@@ -878,9 +924,16 @@ export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}
     const striking=smooth((slash-.05)/.12)*(1-smooth((slash-.79)/.21))
     const armed=(id===0||hostile||id===2?1:striking)*(1-max(wet,onRope,steer,tuck,lay,leap))
     wear=mix(wear,armed,first?1:ease(dt,27))
-    const show=smooth((wear-.28)/.68)
+    const show=smooth((wear-.28)/.68)*(1-smooth(work*2))
     sword.visible=show>.012
     sword.scale.setScalar(max(.001,show))
+    if(work){
+      hammer??=maul(root)
+      hammer.visible=true
+      hammer.position.copy(sword.position)
+      hammer.scale.setScalar(smooth((work-.25)/.54))
+      hammer.rotation.set(.24-2.44*blow,.14+.05*blow,-.165+.165*blow,'YXZ')
+    }else if(hammer)hammer.visible=false
     const readyBlade=stanceReady*(1-.58*walk)
     const bladePitch=mix(mix(mix(-.51+.132*walk+.143*jump,.46,readyBlade),swingPose[3],cut),.83,guard)
     const bladeYaw=mix(mix(mix(-.39-.21*walk,-.29,readyBlade),swingPose[4],cut),1.26,guard)

@@ -5,11 +5,11 @@
   "main": "index.html",
   "scripts": {
     "build": "node build.cjs",
-    "test": "node build.cjs --dev && node physics.cjs && node campaign.cjs && node lootQA.cjs && node voyage.cjs && node features.cjs && node fortQA.cjs",
+    "test": "node build.cjs --dev && node physics.cjs && node campaign.cjs && node lootQA.cjs && node voyage.cjs && node features.cjs && node fortQA.cjs && node dockQA.cjs",
     "test:online": "node build.cjs --dev && node onlineQA.cjs",
     "test:motion": "node build.cjs --dev && node gait.cjs",
     "test:release": "node build.cjs && node release.cjs",
-    "test:crew": "node build.cjs --dev && node fleetQA.cjs && node storyQA.cjs",
+    "test:crew": "node build.cjs --dev && node fleetQA.cjs && node storyQA.cjs && node repairQA.cjs",
     "test:social": "node build.cjs --dev && node socialQA.cjs && node crewQA.cjs"
   },
   "keywords": [],

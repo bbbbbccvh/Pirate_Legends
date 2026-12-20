@@ -1,0 +1,108 @@
+// Real browser. Simulate broadside impacts and skip travel to Fen.
+const {chromium}=require('playwright-core')
+const {pathToFileURL}=require('node:url')
+const assert=require('node:assert/strict')
+;(async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true})
+ const p=await browser.newPage({viewport:{width:1366,height:768},offline:true})
+ const errors=[]
+ p.on('pageerror',e=>{errors.push(e.message);if(errors.length<4)console.error(e)})
+ p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(-600))})
+ const cap=async name=>{if(process.env.QA_IMAGES)await p.screenshot({path:'dock-'+name+'.jpg',quality:94})}
+ const click=id=>p.click('[data-a='+id+']',{timeout:5500})
+ const state=()=>p.evaluate(()=>testgame.state)
+ try{
+  await p.goto(pathToFileURL('game.local.html').href)
+  await click('new')
+  await p.waitForFunction(()=>testgame.mode==='intro'&&document.getElementById('load').hidden)
+  await p.keyboard.press('Space')
+  await p.evaluate(()=>{
+   const g=testgame,b=g.state.boat
+   g.tele(b.x+5.4,b.z);g.step(3);g.interaction().run()
+   g.hitShip(22,1,2);g.step(45)
+   g.hitShip(19,-1,0);g.step(4);g.save()
+  })
+  let s=await state()
+  assert.equal(s.boat.open,33)
+  assert.equal(s.boat.hp,89)
+  await p.reload();await click('resume')
+  await p.waitForFunction(()=>testgame.mode==='play'&&testgame.state.boat.flood>0)
+  assert.equal((await state()).boat.open,33)
+  console.log('PASS saved breaches on both sides and rising water')
+  await p.waitForTimeout(360);await cap('impact')
+  await p.keyboard.press('r')
+  await p.waitForFunction(()=>testgame.actors.stroll)
+  await p.keyboard.down('r')
+  await p.waitForFunction(()=>testgame.job?.progress>.32)
+  await cap('repair')
+  await p.waitForFunction(()=>testgame.state.boat.open===1)
+  await p.keyboard.up('r')
+  s=await state()
+  assert.equal(s.boat.patched,32);assert.equal(s.wood,3)
+  await p.evaluate(()=>{
+   const g=testgame
+   g.state.wood=0
+   Object.assign(g.actors.stroll,{x:-1.1,z:-3.85})
+   g.keys.add('KeyR');g.step(160)
+   if(!g.state.boat.open)throw Error('Emergency patch too fast')
+   g.step(180);g.keys.clear()
+  })
+  s=await state()
+  assert.equal(s.boat.open,0);assert.equal(s.boat.patched,33);assert.equal(s.boat.flood,0);assert.equal(s.wood,0)
+  console.log('PASS deck hammer and emergency cloth, no wood underflow')
+  await p.keyboard.press('g')
+  await p.keyboard.press('j');await click('signalRoute')
+  await p.evaluate(()=>{
+   const g=testgame,mark=g.state.mark
+   if(!mark?.rescue)throw Error('Missing rescue route')
+   g.tele(mark.x,mark.z+13);g.step(4)
+   if(!g.interaction()?.label.includes('Sela'))throw Error('Missing rescue')
+  })
+  await p.waitForTimeout(950);await cap('sela')
+  await p.keyboard.press('e')
+  await p.waitForSelector('.dialogue')
+  await click('close')
+  assert.equal((await state()).signal,2)
+  await p.evaluate(()=>{
+   const g=testgame,n=g.actors.npcs.find(n=>n.role===2)
+   g.state.gold=8000;g.state.aboard=false
+   g.tele(n.x,n.z);g.interaction().run()
+  })
+  await p.waitForSelector('.dialogue');await click('close')
+  await p.keyboard.press('e')
+  await p.waitForSelector('.shipyard')
+  assert.equal((await state()).signal,3)
+  console.log('PASS rescue, return to Fen and lantern reward')
+  await p.waitForTimeout(350);await cap('yard')
+  await click('refit')
+  s=await state()
+  assert.equal(s.boat.patched,0);assert.equal(s.boat.hp,130)
+  for(const id of ['kit','rig','plate'])for(let i=0;i<3;i++)await click(id)
+  await click('hull');await click('gun');await click('upgrade');await click('upgrade')
+  s=await state()
+  assert.equal(s.boat.hp,285);assert.equal(s.tier,2)
+  assert.equal(s.plate+s.rig+s.kit,9);assert.equal(s.gun,1)
+  await click('close')
+  await p.evaluate(()=>{
+   const g=testgame
+   g.state.aboard=true;g.tele(10,-51,.26);g.step(3);g.hitShip(25,-1,1);g.step(45)
+  })
+  assert.equal((await state()).boat.hp,269)
+  await p.keyboard.down('w')
+  await p.waitForTimeout(1600);await cap('upgraded')
+  await p.keyboard.up('w')
+  console.log('PASS refit, ship classes, rig, kit, plate, hull and gun upgrades')
+  await p.evaluate(()=>{
+   const g=testgame
+   g.state.wood=1
+   g.hitShip(999,1,0)
+   if(g.state.boat.hp!==1||g.state.boat.flood<80)throw Error('No recovery window')
+   g.step(1100)
+  })
+  assert.equal((await state()).aboard,false)
+  assert.equal((await state()).boat.open,0)
+  assert.equal((await state()).boat.hp,285)
+  assert.deepEqual(errors,[])
+  console.log('PASS rescue after flooding, restored hull and intact equipment')
+ }finally{await browser.close()}
+})().catch(err=>{console.error(err);process.exitCode=1})

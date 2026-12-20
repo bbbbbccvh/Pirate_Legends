@@ -64,7 +64,16 @@ const path=require('path')
     }
     function repair(){
      if(s.aboard){
-      if(b.hp<95&&s.wood)tap('R')
+      if(b.hp<95&&s.wood&&b.open&&!g.actors.challenge){
+       const prior=[...K],slot=Math.log2(b.open&-b.open),wood=s.wood
+       K.clear();g.heal()
+       // As with the island legs, skip the walk but perform the repair with R.
+       Object.assign(g.actors.stroll,{x:(slot<3?-1:1)*1.1*b.scale,z:[-3.85,-.95,3.55][slot%3]*b.scale})
+       K.add('KeyR');tick(78);K.clear()
+       if(s.wood!==wood-1)throw Error('Deck repair failed')
+       window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyG'}))
+       K.clear();prior.forEach(k=>K.add(k))
+      }
      }else if(s.hp<65&&s.fruit)tap('R')
     }
     function lock(i,n){
