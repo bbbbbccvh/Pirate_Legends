@@ -1,0 +1,16 @@
+#captainAdmin{width:min(94vw,34em);max-height:91dvh;overflow:auto;background:radial-gradient(ellipse at 30% 0%,#19464b,#081e29 76%);color:#ffefcf;padding:1.3em 1.6em 1em;border:1px solid #e4b976;box-shadow:0 20px 70px #000b,inset 0 0 0 5px #071a22,inset 0 0 0 6px #b9854877;font:500 clamp(14px,1.9vh,20px) alegreya-sans,sans-serif;scrollbar-color:#916b44 #0b2129}
+#captainAdmin::backdrop{background:#031321a8;backdrop-filter:blur(4px)}
+#captainAdmin header{display:flex;align-items:center;gap:.92em}
+#captainAdmin header svg{color:#ebc57e;width:2.9em;height:2.9em}
+#captainAdmin header small,#captainAdmin h3{font:700 .77em alegreya-sans,sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#ffd388}
+#captainAdmin h2{font:900 1.7em/1.12 var(--head);margin:0;text-align:left}
+#captainAdmin header button{margin-left:auto;font-size:1.6em;width:1.5em;height:1.5em;border-radius:50%;border:1px solid #e9c69066;line-height:1}
+#captainAdmin h3{margin:1em 0 .45em}
+#captainAdmin .admGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.42em}
+#captainAdmin .admGrid button{border:1px solid #cab07a54;background:#03171e6e;padding:.57em .75em;text-align:left;font-weight:700}
+#captainAdmin .admGrid small{display:block;color:#b8d5cf;font-weight:500;line-height:1.2;font-size:.88em}
+#captainAdmin button[aria-pressed=true]{background:#146052;border-color:#70ddbf}
+#captainAdmin button:hover{border-color:#ffd179;background:#24565a}
+#captainAdmin .admStats,#captainAdmin footer{border-top:1px solid #b9965c75;margin-top:.85em;padding-top:.63em}
+#captainAdmin footer{min-height:2.4em;font-size:.94em;color:#ffdc94}
+#captainAdmin .admStats{color:#bcefe7}

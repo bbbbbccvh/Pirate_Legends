@@ -233,5 +233,19 @@ export function openWorkshop({play,exit,toggleSound,muted}){
  root.addEventListener('click',e=>{const el=e.target.closest('button[data-yard]');if(el&&!el.disabled)click(el.dataset.yard)})
  root.addEventListener('input',e=>{if(e.target.id==='ywShipname'){job.name=e.target.value;caption(job)}})
  try{view=yardView(root,work);draw()}catch(error){view?.dispose();root.remove();throw error}
- return {back(){if(task)click('cancelTool');else if(page==='contract')go('list');else if(page==='discard')go('work');else closeWorkshop()}}
+ function admin(action){
+  if(task)return null
+  let message=''
+  if(action==='gold'){l.gold+=1000;message='1.000 Gold in die Werftkasse gelegt.'}
+  if(action==='fame'){l.xp+=100;message='Dein Werftruf ist um 100 gestiegen.'}
+  if(action==='stock'){l.upgrades=[0,1,2];message='Alle drei Ausbauten sind aktiv.'}
+  if(action==='day'){l.day++;selection=0;message='Ein neuer Markttag beginnt.'}
+  if(message){
+   persist()
+   if(action==='day'&&page==='contract')go('list')
+   else draw(true)
+  }
+  return {location:'Eigene Werft',stats:l.gold+' Gold　·　'+l.xp+' Ruf　·　Tag '+l.day,message}
+ }
+ return {admin,back(){if(task)click('cancelTool');else if(page==='contract')go('list');else if(page==='discard')go('work');else closeWorkshop()}}
 }

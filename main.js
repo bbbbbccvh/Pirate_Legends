@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {studio} from './studio.js'
 import {openWorkshop} from './workshop.js'
+import {cabinet} from './cabinet.js'
+let invincible=false,adminPaused=false
 let workshop=null
 import {radio,alias} from './radio.js'
 import {strongholds} from './strongholds.js'
@@ -330,6 +332,7 @@ async function startRoom(code){
  crew.start(code)
 }
 function returnToTitle(){
+ admin.hide();invincible=false
  save();inGame=false
  if(crew.active)crew.stop()
  catchGame?.dispose();catchGame=null
@@ -415,6 +418,7 @@ for(let i=0;i<41;i++){
 menuTitle()
 const frame=()=>new Promise(r=>requestAnimationFrame(r))
 async function begin(fresh,coop=false){
+ invincible=false
  close();multi=coop;mode='loading';$('load').hidden=false
  await frame();await frame()
  S=fresh?base():structuredClone(slot)
@@ -992,6 +996,7 @@ function finishDefender(p,f){
  save()
 }
 function harm(d,shipHit=false,from=null,to=null){
+ if(invincible&&(!multi||crew.host))return
  if((invul>0&&(!shipHit||from))||mode!=='play')return
  invul=shipHit?.45:.76;hurt=.42;quake=shipHit?.55:.31
  if(shipHit){
@@ -1452,7 +1457,7 @@ function simulate(dt){
  S.clock=(S.clock+dt/36)%24
 
  if((!multi||crew.host)&&(events-=dt)<0)randomEvent()
- if(S.aboard&&!riding()&&!challenge&&care.flood(dt)){harm(0,true);return}
+ if(!invincible&&S.aboard&&!riding()&&!challenge&&care.flood(dt)){harm(0,true);return}
  const working=down('KeyR')&&!air&&!roll&&!attack&&!['KeyW','KeyS','KeyA','KeyD','KeyF','Mouse','Space'].some(down)
  care.work(dt,crew.remote,stroll,working)
  hurt=max(0,hurt-dt);invul=max(0,invul-dt);gunwait=max(0,gunwait-dt);attack=max(0,attack-dt);boost=max(0,boost-dt);roll=max(0,roll-dt);battle=max(0,battle-dt)
@@ -1877,7 +1882,57 @@ document.addEventListener('input',e=>{
   S[id]=v;if(id==='sail')launchShip();else styleHero();portrait(id==='sail');syncActor(.016);render(.01);save()
  }
 })
+const admin=cabinet({
+ start(){
+  if(talkBox.open||catchGame||mode==='loading'||page&&page!=='pause')return
+  if(workshop)return workshop.admin()?'yard':null
+  if(mode==='menu'&&!inGame)return 'title'
+  if(!inGame||!ready||mode!=='play'&&page!=='pause')return
+  if(multi&&(!crew.connected||!crew.host)){toast('Nur die Raumleitung kann dieses Menü öffnen.');return}
+  adminPaused=mode==='play'
+  keys.clear();drag=null;mode='pause'
+  return multi?'host':'solo'
+ },
+ finish(context){
+  if((context==='solo'||context==='host')&&adminPaused&&inGame&&mode==='pause'&&!page){
+   mode='play';keys.clear();last=performance.now()
+  }
+  adminPaused=false
+ },
+ inspect(c){
+  if(c==='title')return !inGame&&mode==='menu'?{location:'Pirate Legends',resume:!!slot}:null
+  if(c==='yard')return workshop?.admin()
+  if(!inGame||!ready||(multi?c!=='host'||!crew.host||!crew.connected:c!=='solo'))return null
+  return {location:multi?'Koop · Raumleitung':'Solo-Reise',god:invincible,
+   stats:Math.ceil(S.hp)+' Leben　·　'+Math.ceil(S.boat.hp)+' Rumpf　·　'+S.gold+' Gold　·　'+timeText()}
+ },
+ run(action,c){
+  if(c==='title'){
+   if(action==='yard'){handle('workshop');return !!workshop}
+   if(action==='solo')return begin(!slot).then(()=>{if(mode==='intro')introEnd();return mode==='play'})
+   return false
+  }
+  if(c==='yard'){play('coin');return workshop.admin(action)?.message}
+  if(multi&&(!crew.host||!crew.connected))return
+  if(action==='city'||action==='home'){
+   if(challenge||stroll||ladder||S.race?.gate||seabed.haul)return toast('Beende zuerst die aktuelle Aktion und geh gegebenenfalls ans Ruder.')
+   return action==='city'?toCity():backToSea()
+  }
+  let message
+  if(action==='gold'){S.gold+=1000;message='1.000 Gold erhalten.'}
+  if(action==='supply'){S.wood+=20;S.fruit+=10;S.pearls+=5;message='Holz, Mangos und Mondperlen erhalten.'}
+  if(action==='fame'){S.xp+=250;message='250 Ruhm erhalten · '+titles[rank()]}
+  if(action==='heal'){S.hp=life();hurt=0;care.refit();message='Volle Gesundheit. Dein Schiff ist repariert.'}
+  if(action==='god'){invincible=!invincible;message=invincible?'Schutz für dich und dein Schiff aktiv.':'Schutz aufgehoben.'}
+  if(action==='guns'){gunwait=0;autoHold=false;message='Kanonen geladen.'}
+  if(['noon','night','dusk'].includes(action)){S.clock={noon:12,night:0,dusk:18}[action];message='Uhrzeit geändert · '+timeText()}
+  if(action==='weather'){advanceSea(120);message='Wetter vorgezogen · '+['Ruhiges Wetter','Nebel','Gewitter'][S.weather]}
+  if(message){save();play(action==='gold'?'coin':'click')}
+  return message
+ }
+})
 addEventListener('keydown',e=>{
+ if(admin.key(e))return
  let code=e.code
  if(workshop){
   if(code==='Escape'&&!e.repeat){e.preventDefault();workshop.back()}
