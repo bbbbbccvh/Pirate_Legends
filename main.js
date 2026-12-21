@@ -21,6 +21,7 @@ import {createMate} from './mate.js'
 import {footing} from './footwork.js'
 import {cuts} from './dueling.js'
 import {motionEffects} from './motionfx.js'
+import {bloodEffects} from './blood.js'
 import {boatPoint,localPoint,scaleOf,hullClearance,boomLimit,separate,deckHeight,repel,deckClamp} from './collision.js'
 import {base,isles,ports,beasts,arc,ships,milestones,ranks,factions,clamp,smooth,dist,az,wrap,lerp,nearest,tide} from './world.js'
 import {pirate} from './characters.js'
@@ -44,7 +45,7 @@ let seabed=null,combo=0,chain=0,guard=0,parry=0,volley=0,autoHold=false,track=nu
 let stroll=null,mx=0,mz=0,moveX=0,moveZ=0,turnGoal=0,visualY=0,impact=false,landing=0,leap=0,camEase=0,sprintActive=false,turnLag=0,canJump=0,holdJump=0,footMode=false
 let effects,metres=0,deckLift=0,loadTime=0,hang=0,landPower=0,swimStart=false,lastStroke=-1
 let threat=0,bufferedCut=0,bufferedRoll=0,opener=0,riposte=0,hitSide=1
-let S,mode='menu',page='',inGame=false,dirty=false,saving=true,slot=read(SLOT),opts={quality:2,master:.72,music:.56,sfx:.8,voices:.85,muted:false,sensitivity:1,...read(PREF)}
+let S,mode='menu',page='',inGame=false,dirty=false,saving=true,slot=read(SLOT),opts={quality:2,blood:1,master:.72,music:.56,sfx:.8,voices:.85,muted:false,sensitivity:1,...read(PREF)}
 const sound=audio(),play=name=>sound.play(name)
 function levels(){sound.set(opts.muted?0:opts.master,opts.music,opts.sfx,opts.voices);$('mute').classList.toggle('muted',opts.muted)}
 levels()
@@ -86,6 +87,36 @@ function boardMate(){
  instant=true;syncActor(0);save();toast('Gemeinsam an Deck · F feuern · G zurück',3)
 }
 let lastHit=null,fireView=[],remoteShot=0
+let blood,cutSerial=0,seenCut=0,recentCuts=[]
+function bladeHit(victim,attacker,i=0){
+ if(!opts.blood&&!crew.connected)return
+ const {x,y,z}=victim.position,ship=challenge?.ship
+ const height=cuts[i].poses[1][1]*Math.min(1.17,victim.scale.y)
+ const mark={n:++cutSerial,x,y:y+height,z,a:az(attacker.position,victim.position),i,deck:ship?.uid||0}
+ blood.emit(mark,opts.blood,ship)
+ if(crew.connected){
+  recentCuts.push({mark,until:performance.now()+460})
+  if(recentCuts.length>3)recentCuts.shift()
+ }
+}
+function outgoingCuts(){
+ const now=performance.now()
+ while(recentCuts.length&&recentCuts[0].until<now)recentCuts.shift()
+ return recentCuts.length?recentCuts.map(c=>c.mark):undefined
+}
+// Cosmetic events are independent of damage, including the last hit before a
+// defender leaves the ship. Each client chooses its own particle intensity.
+function receiveCuts(events){
+ if(!Array.isArray(events)||events.length>3)return
+ for(const h of events){
+  if(!h||!Number.isSafeInteger(h.n)||h.n<=seenCut||!Number.isInteger(h.i)||h.i<0||h.i>=cuts.length||
+     ![h.x,h.y,h.z,h.a].every(Number.isFinite)||Math.abs(h.a)>PI||!Number.isSafeInteger(h.deck))continue
+  seenCut=h.n
+  if(!opts.blood||mode!=='play'||dist(h,hero.position)>35||abs(h.y-hero.position.y)>12)continue
+  const ship=h.deck?enemies.find(e=>e.uid===h.deck&&!e.dead&&dist(h,e)<14):null
+  if(!h.deck||ship)blood.emit(h,opts.blood,ship)
+ }
+}
 const enemyKey=f=>f.realm?500+f.id:f.i*5+(f.fort?f.fort.state.stage+1:0)
 function deckId(p){return -4*p.ship.uid-p.ship.left}
 function liveFoe(){
@@ -112,7 +143,7 @@ function deckDuel(dt,p){
  const delta=h.dealt-(f.partnerDamage||0)
  if(delta>0){
   f.partnerDamage=h.dealt;f.hp-=delta;f.stun=max(f.stun,.16)
-  play('hit');burst(p.rival.position.clone().add(new V(0,1.3,0)),8,'gold')
+  play('hit');burst(p.rival.position.clone().add(new V(0,1.3,0)),opts.blood?3:8,'gold')
   if(f.hp<=0)return finishDefender(p,f)
  }
  if(crew.host){
@@ -125,7 +156,8 @@ function deckDuel(dt,p){
   battle=3
   if(prev>.196&&f.wind<=.196&&dist(f,p)<2.32&&abs(wrap(az(f,p)-h.yaw))<1.3&&deckLift<1.3){
    if(parry>0){riposte=.77;play('hit');toast('Parade · Jetzt kontern!',1.25)}
-   else harm(guard>.55?3:18)
+   else if(guard>.55)harm(3)
+   else harm(18,false,f)
   }
  }
 }
@@ -137,7 +169,7 @@ function shareCombat(r){
    const delta=h.total-(f.partnerDamage||0)
    if(delta>0){
     f.partnerDamage=h.total;f.hp-=delta;f.stun=max(f.stun,.16)
-    if(dist(f,S)<35){burst(f.model.position.clone().add(new V(0,1.15,0)),8,'gold');play('hit')}
+    if(dist(f,S)<35){burst(f.model.position.clone().add(new V(0,1.15,0)),opts.blood?3:8,'gold');play('hit')}
     if(f.hp<=0)defeatGuard(f)
    }
   }
@@ -190,13 +222,13 @@ const crew=online(()=>{
  const p=hero.position,b=S.boat
  return {realm:realm.pack(),world:sea.pack(crew.host,challenge?.ship,storySet.pack()),x:p.x,y:p.y,z:p.z,face,walk,swim:swimming,air,attack:attack?1-attack/cuts[combo].duration:0,combo,roll:roll?1-roll/.48:0,guard,
   ride:riding()?{x:stroll.x,z:stroll.z,a:wrap(face-stroll.bearing),tier:crew.remote.tier}:null,
-  foe:liveFoe(),hit:lastHit,salvos:fireView,gunSignal,dock:care.pack(),hull:S.boat.hp,maxHull:armor(),boarding:!!challenge,helm:S.aboard&&!stroll&&!challenge,reefed:reefing(),aboard:S.aboard&&!challenge&&!riding(),boat:{x:b.x,z:b.z,a:b.a},tier:S.tier,sail:sailColor(),hunt:raid?.snapshot(),post:forts?.snapshot(),
+  foe:liveFoe(),hit:lastHit,cutFx:outgoingCuts(),salvos:fireView,gunSignal,dock:care.pack(),hull:S.boat.hp,maxHull:armor(),boarding:!!challenge,helm:S.aboard&&!stroll&&!challenge,reefed:reefing(),aboard:S.aboard&&!challenge&&!riding(),boat:{x:b.x,z:b.z,a:b.a},tier:S.tier,sail:sailColor(),hunt:raid?.snapshot(),post:forts?.snapshot(),
   ...look(),nick:ownName(),...talkBox.outgoing(),vt:performance.now(),
   metres,fall,turnLag,moveX,moveZ,dodgeAngle:wrap(dodgeDir-face),hurt:clamp(hurt*3),sword:S.sword,climb:climbing,sprint:sprintActive,
   landing:landPower*smooth(0,.225,landing),rungY:ladder?grounded-ladder.base:null,tension:threat,deckLift,hitSide,
   hp:S.hp,maxHp:life(),aid,mark:S.mark||null,clock:S.clock,oceanTime:S.oceanTime,weather:S.weather,active:mode==='play'}
 },joined=>{
- lastHit=null;fireView=[];remoteShot=0
+ lastHit=null;fireView=[];remoteShot=0;recentCuts=[];seenCut=0
  for(const f of foes)f.localDamage=f.partnerDamage=0
  gunSignal=gunReceived=gunReady=0
  if(riding())independentDeck()
@@ -236,6 +268,7 @@ const crew=online(()=>{
  care.receive(r)
  signalQuest.advance(r.dock.signal)
  sea.receive(r,crew.host,challenge)
+ receiveCuts(r.cutFx)
  storySet.merge(r.world.story)
 })
 function editPirate(){
@@ -450,7 +483,7 @@ async function begin(fresh,coop=false){
   for(let i=0;i<3;i++){let p={x:-11+(i-1)*2,z:-27.5-(i-1)*2};isles[0].env.colliders.push({...p,r:2.1,h:4,base:0})}
   vessel=new T.Group;scene.add(vessel)
   initParticles()
-  effects=motionEffects(scene);mate=createMate(scene)
+  effects=motionEffects(scene);mate=createMate(scene);blood=bloodEffects(scene,ground)
   wake=shipWake(scene);friendWake=shipWake(scene)
   finalDraw=finish(scene,cam,renderer,isles)
   let sheet=document.createElement('canvas');sheet.width=sheet.height=128
@@ -463,7 +496,7 @@ async function begin(fresh,coop=false){
  ready=false
  enemies.concat(foes,npcs,balls,crates).forEach(n=>n.model.removeFromParent())
  if(challenge?.rival)challenge.rival.removeFromParent()
- enemies=[];foes=[];npcs=[];balls=[];crates=[];challenge=null;pool.forEach(p=>p.life=0)
+ enemies=[];foes=[];npcs=[];balls=[];crates=[];challenge=null;pool.forEach(p=>p.life=0);blood.clear()
  wake.reset();friendWake.reset()
  styleHero();launchShip()
  seabed?.dispose()
@@ -496,7 +529,7 @@ async function begin(fresh,coop=false){
  sea=multi?sharedSea({S,enemies,spawnRaider,foes,forts,defeatGuard,crates,seabed,spawnCrate,sink,leaveDeck,play,toast,incoming,hold:()=>{autoHold=true}}):null
  setupStory()
  realm?.dispose()
- realm=territory({worldMap:mapView,scene,S,crew,foes,toast,reward,save,play,ground,panel,choice,close,warp,back:backToSea,attachShade,harm,avoid:()=>roll>0||air,dialogue})
+ realm=territory({worldMap:mapView,scene,S,crew,foes,toast,reward,save,play,ground,panel,choice,close,warp,back:backToSea,attachShade,harm,burst,avoid:()=>roll>0||air,dialogue})
  trophies.forEach(o=>o.model.userData.lid.rotation.x=S.loot.includes(o.i)?-1.85:0)
  t=5;lastLand=nearest(isles,S).i
  attack=roll=fall=velocity=turn=walk=orbit=gunwait=quake=notice=battle=invul=hurt=autoSave=0;air=false;zoom=1;pitch=.29;events=42
@@ -977,7 +1010,8 @@ function contactHit(){
  f.sideHit=combo===1||combo===5?-1:1
  f.stun=max(f.stun,action.power>1.3?.315:.154);play('hit');quake=action.power>1.3?.151:.075
  const model=challenge?challenge.rival:f.model
- burst(model.position.clone().lerp(hero.position,.15).add(new V(0,action.poses[1][1],0)),9,'gold')
+ bladeHit(model,hero,combo)
+ burst(model.position.clone().lerp(hero.position,.15).add(new V(0,action.poses[1][1],0)),opts.blood?3:9,'gold')
  if(f.hp<=0){
   if(challenge)finishDefender(challenge,f)
   else defeatGuard(f)
@@ -1007,7 +1041,10 @@ function harm(d,shipHit=false,from=null,to=null){
    burst(new V(p.x,1.3,p.z),21,'fire');burst(new V(p.x,1.1,p.z),12,'smoke')
    save()
   }else S.boat.hp=0
- }else S.hp=max(0,S.hp-d)
+ }else{
+  S.hp=max(0,S.hp-d)
+  if(from)bladeHit(hero,challenge?.rival||from.model,from.combo)
+ }
  play('hurt')
  if(!S.hp||!S.boat.hp){
   if(challenge)leaveDeck()
@@ -1073,7 +1110,7 @@ function duel(dt,f,p,onDeck=false){
      if(!perfect)harm(3)
      else{riposte=.77;toast('Parade · Jetzt kontern!',1.25)}
      burst(hero.position.clone().add(new V(0,1.3,0)),18,'gold');play('hit')
-    }else{hitSide=f.combo%2?1:-1;harm(f.commander?32:f.realm?21:onDeck?20:17)}
+    }else{hitSide=f.combo%2?1:-1;harm(f.commander?32:f.realm?21:onDeck?20:17,false,f)}
    }
   }else if(!f.stun){
    if(d<2.15&&f.wait<=0){f.wind=.7;f.wait=1.86;f.combo=((f.combo??(onDeck?2:0))+1)%cuts.length}
@@ -1388,7 +1425,8 @@ function animateWorld(dt){
     if(d<15)battle=3
     if(prev>.196&&f.wind<=.196&&d<2.32&&!swimming&&abs(wrap(az(f,S)-h.yaw))<1.3&&abs(ground(f)-grounded)<1.6){
      if(parry>0){riposte=.77;play('hit');toast('Parade · Jetzt kontern!',1.25)}
-     else harm(guard>.55?3:15)
+     else if(guard>.55)harm(3)
+     else harm(15,false,f)
     }
    }else duel(dt,f,other?r:S)
   }
@@ -1406,6 +1444,7 @@ function animateWorld(dt){
    sea?.pick(c);c.model.removeFromParent();crates.splice(crates.indexOf(c),1);S.wood+=2;S.fruit++;reward(30,18,'Treibgut geborgen')
   }
  }
+ blood.update(dt)
 }
 function spawnCrate(x,z){
  const model=chest();model.scale.setScalar(1.7);scene.add(model)
@@ -1678,8 +1717,9 @@ function pause(){
 }
 function timeText(){return String(Math.floor(S.clock)).padStart(2,'0')+':'+String(Math.floor(60*(S.clock%1))).padStart(2,'0')+' Uhr'}
 function settings(){
+ const bloodMenu='<label class="row">Bluteffekte<select id="blood">'+['Aus','Normal','Stark'].map((label,i)=>'<option value="'+i+'" '+(i===opts.blood?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'
  const demo='<div class="voiceSamples"><small id="sampleHint" aria-live="polite">Hafensprache · Hörproben</small><div>'+samples.map((n,i)=>'<button data-a="voice'+i+'">'+icon('sound')+n+'</button>').join('')+'</div></div>'
- panel('Einstellungen','<label class="row">Grafik<select id="quality">'+['Sparsam','Ausgewogen','Automatisch','Hoch'].map((l,i)=>'<option value="'+i+'" '+(i===opts.quality?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+['master','music','sfx','voices','sensitivity'].map((k,i)=>'<label class="row">'+['Gesamtlautstärke','Musik','Effekte & Umwelt','Stimmen','Mausempfindlichkeit'][i]+'<input type="range" min="'+(k==='sensitivity'?.2:0)+'" max="'+(k==='sensitivity'?2:1)+'" step=".05" id="'+k+'" value="'+opts[k]+'"></label>').join('')+demo+choice('mute',opts.muted?'Ton einschalten':'Stummschalten',icon('sound'))+choice('full','Vollbild umschalten',icon('full'))+choice('credits','Mitwirkende & Lizenzen')+gold('back','Zurück'),'settings')
+ panel('Einstellungen','<label class="row">Grafik<select id="quality">'+['Sparsam','Ausgewogen','Automatisch','Hoch'].map((l,i)=>'<option value="'+i+'" '+(i===opts.quality?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+bloodMenu+['master','music','sfx','voices','sensitivity'].map((k,i)=>'<label class="row">'+['Gesamtlautstärke','Musik','Effekte & Umwelt','Stimmen','Mausempfindlichkeit'][i]+'<input type="range" min="'+(k==='sensitivity'?.2:0)+'" max="'+(k==='sensitivity'?2:1)+'" step=".05" id="'+k+'" value="'+opts[k]+'"></label>').join('')+demo+choice('mute',opts.muted?'Ton einschalten':'Stummschalten',icon('sound'))+choice('full','Vollbild umschalten',icon('full'))+choice('credits','Mitwirkende & Lizenzen')+gold('back','Zurück'),'settings')
 }
 function help(){
  panel('Steuerung','<div class="split"><div><h3>An Land</h3>'+[['Bewegen · Schwimmen','W A S D'],['Sprint · Schneller schwimmen','Shift'],['Sprunghöhe · Klettern halten','Leertaste'],['Sprechen · Öffnen · An Bord','E'],['Säbelkombination · Konter','F / Linksklick'],['Ausweichen','Q'],['Blocken · rechtzeitig parieren','X'],['Beutel einsammeln','B'],['Obst essen','R']].map(([l,k])=>row(l,key(k))).join('')+'</div><div><h3>Auf See</h3>'+[['Fahrt · Rückwärts','W / S'],['Ruder legen','A / D'],['Deck erkunden · ans Ruder','G'],['Volle Segel','Shift'],['Kanonen · Zielautomatik','F / Linksklick'],['Entern · Von Bord','E'],['Zum Leck · Vor Ort halten','R'],['Kampfkamera ein / aus','C'],['Angeln · Haken einholen','T / B'],['Kamera drehen','Maus ziehen']].map(([l,k])=>row(l,key(k))).join('')+'</div></div><p>R bringt dich vom Ruder aufs Deck. Lauf zum markierten Leck und halte dort R. Ein Brett dichtet es ab. Ohne Holz geht es mit Segeltuch langsamer. G bringt dich ans Ruder zurück. In der Werft ersetzt Fen geflickte Planken.</p><p>Sobald ein Schiff manövrierunfähig ist, stoppt das Dauerfeuer. Fahre auf 20 m heran und drücke E. Besiege die Besatzung und öffne beide Truhen. G bringt dich zurück. Mit einem weiteren Feuerbefehl versenkst du die Prise. B birgt Fässer in 33 m Reichweite.</p><p>Halte die rechte Maustaste gedrückt und ziehe zum Umsehen. Nutze das Mausrad zum Zoomen, an Land auch ← und → zum Drehen. Mit Umschalt + E springst du auch nahe der Küste direkt ins Wasser. Niedrige Felsen lassen sich mit gedrückter Leertaste erklimmen.</p><p>'+key('M')+' Seekarte &nbsp; '+key('I')+' Inventar &nbsp; '+key('J')+' Logbuch &nbsp; '+key('Esc')+' Pause &nbsp; '+key('H')+' Anzeigen ausblenden</p>'+gold('back','Zurück'),'help','wide')
@@ -1907,6 +1947,7 @@ document.addEventListener('click',e=>{
 })
 document.addEventListener('input',e=>{
  let id=e.target.id,v=Number(e.target.value)
+ if(id==='blood'&&v===0)blood?.clear()
  if(id in opts){opts[id]=v;if(id==='master')opts.muted=false;pref()}
  if(['hat','coat','skin','hair','sail'].includes(id)){
   S[id]=v;if(id==='sail')launchShip();else styleHero();portrait(id==='sail');syncActor(.016);render(.01);save()
@@ -2034,7 +2075,7 @@ $('view').onpointermove=e=>{
 addEventListener('pointerup',e=>{drag=null;keys.delete('Mouse')})
 $('view').onwheel=e=>{if(mode==='play')zoom=clamp(zoom+e.deltaY*.001,.51,1.58)}
 if(invitation){try{history.replaceState(null,'',location.href.split('#')[0])}catch{}openCrew()}
-if(DEBUG)globalThis.testgame={get weather(){return {...localWeather,rough,velocity}},weatherAt,tide,get realm(){return realm},hitShip(damage,side,index){
+if(DEBUG)globalThis.testgame={get blood(){return blood?.count||0},get weather(){return {...localWeather,rough,velocity}},weatherAt,tide,get realm(){return realm},hitShip(damage,side,index){
  const b=S.boat,z=stations[index].z*b.scale
  harm(damage,true,boatPoint(b,side*33,z),boatPoint(b,0,z))
 },get job(){return care.job},fleet:()=>enemies.map(({uid,x,z,hp,disabled,i})=>({uid,x,z,hp,disabled:!!disabled,i})),coop:()=>multi&&inGame,get forts(){return forts.forts},get hunt(){return raid?.boss},get remote(){return crew.remote},get state(){return S},get mode(){return mode},get data(){return {t,tour,grounded,mode,challenge:!!challenge,stroll:!!stroll,swimming,walk,air,landing,fall,roll,attack,combo,metres,deckLift,climbing,stats:renderer?.info.render}},step:(count,dt=1/60)=>{for(let i=0;i<count&&mode==='play';i++){t+=dt;update(dt);animateWorld(dt);view(dt)}hud(dt)},render:()=>{instant=true;syncActor(.016);view(.016);render(.016)},isles,keys,get actors(){return {storySet,watch,seabed,hero,foes,npcs,enemies,trophies,challenge,stroll,vessel,hull}},tele(x,z,a=0){S.x=x;S.z=z;S.angle=face=a;if(S.aboard){S.boat.x=x;S.boat.z=z;S.boat.a=a}velocity=0;grounded=ground(S);instant=true},handle,interaction,close,save,hullClearance,boomLimit,deckClamp,independentDeck,ground,coast,quest,begin,board,heal,strike,progress,draw:()=>renderer.domElement.toDataURL(),cam:()=>cam}

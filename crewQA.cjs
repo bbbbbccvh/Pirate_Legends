@@ -93,6 +93,8 @@ const file=pathToFileURL('game.local.html').href
   const full=await host.evaluate(()=>testgame.actors.foes.find(f=>f.i===2).hp)
   await guest.keyboard.press('f')
   const one=await guardHealthBelow(full)
+  await both(p=>p.waitForFunction(()=>testgame.blood>0,null,{timeout:3500}))
+  console.log('PASS sword impact visible on both clients')
   await host.keyboard.press('f')
   const two=await guardHealthBelow(one)
   console.log('PASS both players damage the same guard',full,one,two)
