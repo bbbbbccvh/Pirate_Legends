@@ -1,3 +1,5 @@
+import {createVoices} from './speech.js'
+
 // "The Drowned Bell" • a jig in D minor for the Forgotten Seas.
 // Chords spell out the bass and three inner voices. Each bar has six eighths.
 // Empty slots sustain the last attack. Zero is a rest.
@@ -20,9 +22,10 @@ const pitch=n=>440*2**((n-69)/12)
 const jitter=a=>(random()*2-1)*a
 const vol=(x,d)=>Number.isFinite(x)?min(1,max(0,x)):d
 export function audio(){
+  let voices,voiceBus
   let ctx,main,music,fx,amb,white,surf,wind,windFilter,foam,rain,whistle,strings,brass,reed,flute,lute,bass
   let next=0,step=0,gull=8,airTime=-1,battle=false,storm=false,sea=false,night=false,menu=true,accent=0
-  let prefs=[.84,.61,.8]
+  let prefs=[.84,.61,.8,.85]
   const gain=(to,v=1)=>{
     const g=ctx.createGain();g.gain.value=v;g.connect(to);return g
   }
@@ -34,10 +37,11 @@ export function audio(){
     const p=ctx.createStereoPanner();p.pan.value=min(1,max(-1,x));p.connect(to);return p
   }
   const target=(node,val,sec=.045)=>node.gain.setTargetAtTime(val,ctx.currentTime,sec)
-  function set(master,score,products){
-    prefs=[vol(master,prefs[0]),vol(score,prefs[1]),vol(products,prefs[2])]
+  function set(master,score,products,spoken){
+    prefs=[vol(master,prefs[0]),vol(score,prefs[1]),vol(products,prefs[2]),vol(spoken,prefs[3])]
     if(!ctx)return
-    target(main,prefs[0]);target(music,prefs[1]);target(fx,prefs[2]);target(amb,prefs[2])
+    target(main,prefs[0]);target(music,prefs[1]);target(fx,prefs[2]);target(amb,prefs[2]);target(voiceBus,prefs[3])
+    if(!prefs[0]||!prefs[3])voices.stop()
   }
   function noise(seconds,channels=1,decay=0){
     const len=Math.floor(ctx.sampleRate*seconds),buf=ctx.createBuffer(channels,len,ctx.sampleRate)
@@ -61,12 +65,16 @@ export function audio(){
     limiter.threshold.value=-12;limiter.knee.value=9;limiter.ratio.value=5
     limiter.attack.value=.004;limiter.release.value=.22
     limiter.connect(ctx.destination)
-    main=gain(limiter,0);music=gain(main,0);fx=gain(main,0);amb=gain(main,0)
+    main=gain(limiter,0)
+    const bed=gain(main)
+    music=gain(bed,0);fx=gain(main,0);amb=gain(bed,0)
+    voiceBus=gain(main,0)
+    voices=createVoices(ctx,voiceBus,bed)
     // A stereo early-reflection field with gently rolled-off highs.
     const reverb=ctx.createConvolver()
     reverb.buffer=noise(1.86,2,6)
     reverb.connect(tone(main,'lowpass',5500))
-    music.connect(gain(reverb,.34));fx.connect(gain(reverb,.22))
+    music.connect(gain(reverb,.34));fx.connect(gain(reverb,.22));voiceBus.connect(gain(reverb,.045))
     const wave=arr=>ctx.createPeriodicWave(new Float32Array(arr.length+1),new Float32Array([0,...arr]))
     strings=wave([1,.72,.44,.49,.19,.27,.15,.22,.11,.08,.105,.05,.058,.02,.05,.029,.035,.01,.028,.012,.02,.014])
     brass=wave([1,.9,.72,.58,.41,.17,.12,.08,.053,.041,.032,.02,.01])
@@ -391,5 +399,8 @@ export function audio(){
         ring(t,492,.152,2.411);ring(t+.451,492,.127,2.8);break
     }
   }
-  return {start,set,update,play}
+  function speak(name,text){
+    if(voices&&prefs[0]&&prefs[3])voices.say(name,text)
+  }
+  return {start,set,update,play,speak,stopVoice:()=>voices?.stop()}
 }

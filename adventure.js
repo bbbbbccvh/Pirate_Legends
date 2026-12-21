@@ -192,7 +192,7 @@ export function adventure(api){
    return true
   }
   if(S.contract?.to===id){
-   S.contract=null;S.routes=(S.routes||0)+1;S.mark=null;reward(155,62,'Post zugestellt');dialogue('Kurier der Küste','„Deine Nachricht ist angekommen. Hier sind die versprochenen 155 Gold.“');return true
+   S.contract=null;S.routes=(S.routes||0)+1;S.mark=null;reward(155,62,'Post zugestellt');dialogue('Kurier der Küste','„Deine Nachricht ist angekommen. Hier sind die versprochenen 155 Gold.“','Weiter',n.name);return true
   }
   return false
  }

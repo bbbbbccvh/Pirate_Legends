@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {samples,speaker} from './speech.js'
 import {studio} from './studio.js'
 import {openWorkshop} from './workshop.js'
 import {cabinet} from './cabinet.js'
@@ -43,9 +44,9 @@ let seabed=null,combo=0,chain=0,guard=0,parry=0,volley=0,autoHold=false,track=nu
 let stroll=null,mx=0,mz=0,moveX=0,moveZ=0,turnGoal=0,visualY=0,impact=false,landing=0,leap=0,camEase=0,sprintActive=false,turnLag=0,canJump=0,holdJump=0,footMode=false
 let effects,metres=0,deckLift=0,loadTime=0,hang=0,landPower=0,swimStart=false,lastStroke=-1
 let threat=0,bufferedCut=0,bufferedRoll=0,opener=0,riposte=0,hitSide=1
-let S,mode='menu',page='',inGame=false,dirty=false,saving=true,slot=read(SLOT),opts={quality:2,master:.72,music:.56,sfx:.8,muted:false,sensitivity:1,...read(PREF)}
+let S,mode='menu',page='',inGame=false,dirty=false,saving=true,slot=read(SLOT),opts={quality:2,master:.72,music:.56,sfx:.8,voices:.85,muted:false,sensitivity:1,...read(PREF)}
 const sound=audio(),play=name=>sound.play(name)
-function levels(){sound.set(opts.muted?0:opts.master,opts.music,opts.sfx);$('mute').classList.toggle('muted',opts.muted)}
+function levels(){sound.set(opts.muted?0:opts.master,opts.music,opts.sfx,opts.voices);$('mute').classList.toggle('muted',opts.muted)}
 levels()
 let finalDraw,scene,cam,renderer,water,hero,vessel,hull,party=[],ghost,land=[],trophies=[],npcs=[],enemies=[],foes=[],balls=[],crates=[],pool=[],bobs=[],challenge=null
 let t=0,tour=0,fall=0,air=false,swimming=false,climbing=false,grounded=0,velocity=0,turn=0,walk=0,face=0,pitch=.29,zoom=1,orbit=0,attack=0,roll=0,hurt=0,boost=0,invul=0,gunwait=0,quake=0,battle=0,stepTimer=0,notice=0,autoSave=0,events=56,lastLand=0,progress=0,drag=null,acc=0,avg=.016,quality=2,autoQ=2,fade=0,anim=0,last=0,instant=false,windTimer=0
@@ -1337,7 +1338,7 @@ function interaction(){
   }}
  }
  let n=nearest(npcs,S),o=nearest(trophies,S,p=>!S.loot.includes(p.i)),ch=nearest(crates,S)
- if(n&&dist(n,S)<3.6)return {label:'Mit '+n.name+' sprechen',run:()=>talk(n)}
+ if(n&&dist(n,S)<3.6)return {label:'Mit '+n.name+' sprechen',run:()=>{talk(n);if(page==='shop'||page==='yard')sound.speak(n.name)}}
  if(o&&dist(S,o)<3.45)return {label:'Truhe öffnen',run:()=>{
   if(foes.some(f=>f.i===o.i))return toast('Besiege zuerst die Wache!')
   S.loot.push(o.i);S.pearls+=o.i?2:0;S.fruit+=2;S.wood+=2
@@ -1630,20 +1631,29 @@ function loop(ms){
 requestAnimationFrame(loop)
 
 
+let repeatLine=null
+function endLine(){
+ sound.stopVoice()
+ repeatLine=null
+}
 let actions={},tab='',activeNpc=null
 function close(){
  if(mode==='loading')return
+ endLine()
  talkBox.close();studioDispose?.();studioDispose=null
  page='';$('modal').hidden=true;$('modal').innerHTML='';keys.clear();drag=null
  mode=inGame?'play':'menu'
  if(inGame){save();last=performance.now()}
 }
 function panel(title,content,id,classes=''){
+ endLine()
  talkBox.close();studioDispose?.();studioDispose=null
  if(inGame){mode='pause';save()}
  page=id;keys.clear();drag=null
  $('modal').hidden=false
  $('modal').innerHTML='<div class="panel '+classes+'"><button class="close" data-a="back" aria-label="Schließen"></button><h2>'+title+'</h2>'+content+'</div>'
+ const voice=id==='treaty'?'Asha':id==='ending'?'Mira Venn':id==='post'?speaker(title):''
+ if(voice)sound.speak(voice,$('modal').querySelector('p')?.textContent)
 }
 const symbols={'Gold':'gold','Mangofrüchte':'fruit','Eichenholz':'wood','Mondperlen':'pearls','Schatzkarte':'chart','Klinge':'sword','Leben':'heart','Kanonen':'cannon','Rumpf':'hull','Ruheort':'anchor'}
 function row(name,value){
@@ -1654,13 +1664,22 @@ function choice(id,name,cost='',disabled=false){
  if(ic)name=item(ic)+name
  return '<button class="choice" data-a="'+id+'" '+(disabled?'disabled':'')+'><span>'+name+'</span><span>'+cost+'</span></button>'}
 function gold(id,name){return '<button class="goldBtn" data-a="'+id+'">'+name+'</button>'}
-function dialogue(name,text,ok='Weiter',who=''){panel(name,(who?'<h4>'+who+'</h4>':'')+'<p>'+text+'</p>'+gold('close',ok),'dialog','dialogue')}
+function dialogue(name,text,ok='Weiter',who=''){
+ const actor=speaker(name,who)
+ const repeat=actor?'<button class="repeatVoice" data-a="repeatVoice">'+icon('sound')+' Noch einmal hören</button>':''
+ panel(name,(who?'<h4>'+who+'</h4>':'')+'<p>'+text+'</p>'+repeat+gold('close',ok),'dialog','dialogue')
+ if(actor){
+  repeatLine=()=>sound.speak(actor,text)
+  repeatLine()
+ }
+}
 function pause(){
  panel('Ankerpause',row('Standort',nearest(isles,S).name+' · '+timeText())+choice('close','Weiterspielen',key('Esc'))+choice('ferry',east(S)?'Zurück zum Möwenstrand':'Zur Hauptinsel Kronhafen',key('L'))+choice('online','Online-Koop',key('P'))+choice('map','Seekarte',key('M'))+choice('bag','Inventar & Logbuch',key('I'))+choice('settings','Einstellungen')+choice('help','Steuerung')+(!S.aboard?choice('summon','Schiff zur nächsten Küste rufen'):'')+choice('main',multi?'Koop beenden & zum Hauptmenü':'Speichern & zum Hauptmenü')+'<p class="small">'+(multi?'Die Crew spielt weiter. Beim Verlassen endet die Koop-Reise.':saving?'Automatischer Spielstand · lokal in diesem Browser':'Speichern ist nur in dieser Sitzung möglich.')+'</p>','pause')
 }
 function timeText(){return String(Math.floor(S.clock)).padStart(2,'0')+':'+String(Math.floor(60*(S.clock%1))).padStart(2,'0')+' Uhr'}
 function settings(){
- panel('Einstellungen','<label class="row">Grafik<select id="quality">'+['Sparsam','Ausgewogen','Automatisch','Hoch'].map((l,i)=>'<option value="'+i+'" '+(i===opts.quality?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+['master','music','sfx','sensitivity'].map((k,i)=>'<label class="row">'+['Gesamtlautstärke','Musik','Effekte & Umwelt','Mausempfindlichkeit'][i]+'<input type="range" min="'+(i===3?.2:0)+'" max="'+(i===3?2:1)+'" step=".05" id="'+k+'" value="'+opts[k]+'"></label>').join('')+choice('mute',opts.muted?'Ton einschalten':'Stummschalten',icon('sound'))+choice('full','Vollbild umschalten',icon('full'))+choice('credits','Mitwirkende & Lizenzen')+gold('back','Zurück'),'settings')
+ const demo='<div class="voiceSamples"><small id="sampleHint" aria-live="polite">Hafensprache · Hörproben</small><div>'+samples.map((n,i)=>'<button data-a="voice'+i+'">'+icon('sound')+n+'</button>').join('')+'</div></div>'
+ panel('Einstellungen','<label class="row">Grafik<select id="quality">'+['Sparsam','Ausgewogen','Automatisch','Hoch'].map((l,i)=>'<option value="'+i+'" '+(i===opts.quality?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+['master','music','sfx','voices','sensitivity'].map((k,i)=>'<label class="row">'+['Gesamtlautstärke','Musik','Effekte & Umwelt','Stimmen','Mausempfindlichkeit'][i]+'<input type="range" min="'+(k==='sensitivity'?.2:0)+'" max="'+(k==='sensitivity'?2:1)+'" step=".05" id="'+k+'" value="'+opts[k]+'"></label>').join('')+demo+choice('mute',opts.muted?'Ton einschalten':'Stummschalten',icon('sound'))+choice('full','Vollbild umschalten',icon('full'))+choice('credits','Mitwirkende & Lizenzen')+gold('back','Zurück'),'settings')
 }
 function help(){
  panel('Steuerung','<div class="split"><div><h3>An Land</h3>'+[['Bewegen · Schwimmen','W A S D'],['Sprint · Schneller schwimmen','Shift'],['Sprunghöhe · Klettern halten','Leertaste'],['Sprechen · Öffnen · An Bord','E'],['Säbelkombination · Konter','F / Linksklick'],['Ausweichen','Q'],['Blocken · rechtzeitig parieren','X'],['Beutel einsammeln','B'],['Obst essen','R']].map(([l,k])=>row(l,key(k))).join('')+'</div><div><h3>Auf See</h3>'+[['Fahrt · Rückwärts','W / S'],['Ruder legen','A / D'],['Deck erkunden · ans Ruder','G'],['Volle Segel','Shift'],['Kanonen · Zielautomatik','F / Linksklick'],['Entern · Von Bord','E'],['Zum Leck · Vor Ort halten','R'],['Kampfkamera ein / aus','C'],['Angeln · Haken einholen','T / B'],['Kamera drehen','Maus ziehen']].map(([l,k])=>row(l,key(k))).join('')+'</div></div><p>R bringt dich vom Ruder aufs Deck. Lauf zum markierten Leck und halte dort R. Ein Brett dichtet es ab. Ohne Holz geht es mit Segeltuch langsamer. G bringt dich ans Ruder zurück. In der Werft ersetzt Fen geflickte Planken.</p><p>Sobald ein Schiff manövrierunfähig ist, stoppt das Dauerfeuer. Fahre auf 20 m heran und drücke E. Besiege die Besatzung und öffne beide Truhen. G bringt dich zurück. Mit einem weiteren Feuerbefehl versenkst du die Prise. B birgt Fässer in 33 m Reichweite.</p><p>Halte die rechte Maustaste gedrückt und ziehe zum Umsehen. Nutze das Mausrad zum Zoomen, an Land auch ← und → zum Drehen. Mit Umschalt + E springst du auch nahe der Küste direkt ins Wasser. Niedrige Felsen lassen sich mit gedrückter Leertaste erklimmen.</p><p>'+key('M')+' Seekarte &nbsp; '+key('I')+' Inventar &nbsp; '+key('J')+' Logbuch &nbsp; '+key('Esc')+' Pause &nbsp; '+key('H')+' Anzeigen ausblenden</p>'+gold('back','Zurück'),'help','wide')
@@ -1804,10 +1823,21 @@ function yard(){
 }
 
 function handle(a){
+ if(a==='repeatVoice')return repeatLine?.()
+ if(page==='settings'&&/^voice[0-3]$/.test(a)){
+  const name=samples[+a.slice(5)]
+  const hint=$('sampleHint')
+  if(opts.muted||!opts.master||!opts.voices){
+   hint.textContent=opts.muted?'Schalte zuerst den Ton ein.':!opts.master?'Erhöhe zuerst die Gesamtlautstärke.':'Erhöhe zuerst die Lautstärke der Stimmen.'
+   return
+  }
+  hint.textContent='Hafensprache · '+name
+  return sound.speak(name)
+ }
  if(a==='workshop'&&!inGame&&!workshop){
   $('title').hidden=true
   try{
-   workshop=openWorkshop({play,muted:()=>opts.muted,toggleSound(){opts.muted=!opts.muted;pref()},exit(){workshop=null;$('title').hidden=false;menuTitle()}})
+   workshop=openWorkshop({play,speak:sound.speak,stopVoice:sound.stopVoice,muted:()=>opts.muted,toggleSound(){opts.muted=!opts.muted;pref()},exit(){workshop=null;$('title').hidden=false;menuTitle()}})
   }catch(e){console.error(e);$('title').hidden=false;panel('Werft nicht verfügbar','<p>Die Werft braucht WebGL 2. Öffne das Spiel in Chrome oder Edge mit Hardwarebeschleunigung.</p>','error')}
   return
  }

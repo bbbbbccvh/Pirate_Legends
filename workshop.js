@@ -12,7 +12,7 @@ const sum=(j)=>ships[j.size]+' · '+sizes[j.size]+' · '+wood[j.timber]
 const design=(j)=>paints[j.paint][0]+' · '+sails[j.sail][0]+' · '+marks[j.emblem]
 const cue=(s)=>'<div class="ywNote">'+s+'</div>'
 const jobType=j=>!j.custom?'Eigenbau':j.build?'Sonderauftrag':'Reparatur'
-export function openWorkshop({play,exit,toggleSound,muted}){
+export function openWorkshop({play,exit,toggleSound,muted,speak,stopVoice}){
  const root=document.createElement('div')
  root.id='workshop'
  root.innerHTML=`
@@ -67,7 +67,7 @@ export function openWorkshop({play,exit,toggleSound,muted}){
  }
  function closeWorkshop(){
   if(closed)return
-  closed=true;cancel();persist();clearTimeout(messageTimer)
+  closed=true;stopVoice?.();cancel();persist();clearTimeout(messageTimer)
   view.dispose();root.remove();exit()
  }
  function toolbar(){
@@ -172,7 +172,11 @@ export function openWorkshop({play,exit,toggleSound,muted}){
   const preview=job.build&&['list','free','contract'].includes(page)
   view.show(preview?{...job,missing:[]}:job,page==='work')
  }
- function go(p){page=p;view.reset();draw()}
+ function go(p){
+  stopVoice?.()
+  page=p;view.reset();draw()
+  if(p==='contract')speak?.(job.client,job.story)
+ }
  function click(a){
   if(a==='cancelTool'){if(task!=='done')cancel();return}
   if(task)return

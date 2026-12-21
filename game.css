@@ -56,6 +56,13 @@ h4{letter-spacing:.075em;font-size:.8rem;margin:.8rem 0}
 p{margin:.5em 0 .95em;line-height:1.4;text-wrap:pretty}
 .dialogue p{font:500 1.32rem/1.5 var(--reading);text-align:center}
 .dialogue h4{text-align:center}
+.voiceSamples{padding:.5em 0 .65em;border-top:1px solid #e0c18530}
+.voiceSamples>div{display:grid;grid-template-columns:repeat(4,1fr);gap:.35rem;margin-top:.4em}
+.voiceSamples button,.repeatVoice{display:flex;align-items:center;justify-content:center;gap:.45em;font-size:.92em;color:#ffdd97;background:#16424c;border:1px solid #dcb77154;border-radius:.32em;padding:.57em .25em}
+.voiceSamples button:hover,.repeatVoice:hover{background:#23616c;border-color:var(--gold)}
+.voiceSamples svg,.repeatVoice svg{width:1.04em;height:1.04em}
+.repeatVoice{margin:-.2em auto 1.2em;padding:.52em 1em}
+@media(max-width:540px){.voiceSamples>div{grid-template-columns:repeat(2,1fr)}}
 select,input[type=range]{accent-color:#ffd180;width:45%;background:#11343e;border:1px solid #d5ab6959;color:var(--cream);padding:.26em;font:inherit}
 .row,.choice{display:flex;align-items:center;justify-content:space-between;gap:.75rem;border-top:1px solid #e0c18530;padding:.57em .2em;width:100%;text-align:left}
 .choice{padding:.69em .87em;background:#173d46;border-left:2px solid #dcb77193;margin:.45em 0}
