@@ -6,6 +6,15 @@
 
 ![Am Wrack mit Blick auf Port Azura](release.jpg)
 
+## Eigene Werft
+
+Im Hauptmenü öffnet **Eigene Werft** die Möwenwerft in Kronhafen. Der Modus läuft für eine Person und speichert im Browser getrennt von der Solo-Reise und vom Koop. Nach deinem ersten Auftrag oder Verkauf bekommst du im **Werftbuch** die Urkunde. Dort kannst du die Werft umbenennen und Holzlager, Meisterwerkzeug oder Handelssiegel erwerben.
+
+- **Aufträge** zeigt täglich zwei Reparaturen und zwei Sonderbauten. Die Kundschaft stellt das Material. Bei Sonderbauten müssen Holz, Rumpffarbe, Segeltuch und Zeichen zum Auftrag passen.
+- **Am Schiff** öffnet die laufende Arbeit. Ziehe mit der Maus, um die Ansicht zu drehen. Mit dem Mausrad zoomst du. Klicke eine Nummer am Schiff oder einen Eintrag in der Arbeitsliste an. Befolge die Hinweise an der Werkbank zum Sägen, Hämmern, Abdichten, Nähen, Anpassen der Beschläge oder Streichen. Nach jedem fertigen Teil wird gespeichert. Esc bricht den aktuellen Handgriff ab.
+- **Eigenbau** erlaubt freie Entwürfe. Wähle ein 8 m langes Fischerboot, einen 11 m langen Kutter oder eine 14 m lange Fregatte aus. Das Holz bezahlst du zu Baubeginn. Für den Verkauf zählen Holzart und Qualität der zwölf Arbeiten.
+- **Verkauf** hat sechs Liegeplätze. Lege deinen Wunschpreis fest und stelle das Schiff zum Verkauf. Du kannst ein Gebot annehmen, den Preis ändern, die Anzeige zurückziehen oder auf den nächsten Markttag warten.
+
 ## Online-Koop für zwei Personen
 
 1. Öffnet beide [das Spiel](https://bbbbbccvh.github.io/Pirate_Legends/) und ladet die Seite nach Updates mit **Strg + F5** neu. Wählt **Online-Koop** oder drückt während des Spielens **P**.
@@ -110,6 +119,7 @@ Zum Spielen genügt die Datei oben. Für die Entwicklung brauchst du Node.js und
 - `npm run build` erzeugt die eigenständige `index.html`.
 - `npm test` erzeugt die lokale Testversion und prüft Bewegung, Rumpfkollisionen, die Kampagne, Kämpfe, Beute, Kartenfunktionen, Spielstände, die neue Werft, Selas Rettung und Wassereinbruch. Die Tests kürzen einige Reisewege ab.
 - `npm run test:release` baut die Spielversion und prüft offline Intro, erste Truhe, Karte und Laden des Spielstands.
+- `npm run test:workshop` spielt eine Reparatur und den Bau einer Fregatte bis zum Verkauf mit Mausgesten durch und prüft das getrennte Speichern.
 - `npm run test:realm` prüft die Anfahrt über die offene See, Aufträge und Fortschritt der Zitadelle.
 - `npm run test:weather` prüft den Seegang, Abdrift und das Reffen bei Sturm.
 - `npm run test:stormcrew` prüft mit zwei Browserprofilen die Wetterkarte und das Reffen im Koop.

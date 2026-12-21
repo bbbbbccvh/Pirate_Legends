@@ -1,5 +1,7 @@
 import * as T from 'three'
 import {studio} from './studio.js'
+import {openWorkshop} from './workshop.js'
+let workshop=null
 import {radio,alias} from './radio.js'
 import {strongholds} from './strongholds.js'
 import {huntAtReef} from './hunt.js'
@@ -405,7 +407,7 @@ function launchShip(){
   g.position.set(i===1?-1.27:1.26,hull.userData.deckY,i===2?-2.8:1.28);g.rotation.y=i===1?.83:-.83;vessel.add(g);return g
  })
 }
-const menuTitle=()=>{let m=$('menu');m.innerHTML=(slot?button('resume','Solo fortsetzen','sailing',true):'')+button('new','Neue Solo-Reise',slot?'anchor':'sailing',!slot)+button('city','Kronhafen','comp')+button('online','Online-Koop','anchor')+button('studio','Piraten erstellen','skull')+button('settings','Einstellungen','wheel')+button('help','Steuerung','book')}
+const menuTitle=()=>{let m=$('menu');m.innerHTML=(slot?button('resume','Solo fortsetzen','sailing',true):'')+button('new','Neue Solo-Reise',slot?'anchor':'sailing',!slot)+button('city','Kronhafen','comp')+button('online','Online-Koop','anchor')+button('workshop','Eigene Werft','sailing')+button('studio','Piraten erstellen','skull')+button('settings','Einstellungen','wheel')+button('help','Steuerung','book')}
 function button(a,label,ic,primary=false){return '<button data-a="'+a+'" class="'+(primary?'primary':'')+'">'+icon(ic)+label+'</button>'}
 for(let i=0;i<41;i++){
  let n=document.createElement('i');n.style.cssText='left:'+Math.random()*100+'%;top:'+(37+Math.random()*75)+'%;animation-delay:-'+Math.random()*10+'s;animation-duration:'+(4+Math.random()*9)+'s';$('sparks').append(n)
@@ -1566,7 +1568,7 @@ function loop(ms){
  let raw=last?(ms-last)/1000:0,dt=clamp(raw,0,.065)
  last=ms
  let live=mode==='play'||mode==='intro'
- sound.update(dt,{battle:battle>0&&live,storm:live&&S.weather===2,rainPower:live?localWeather.storm:0,sea:live&&S.aboard,night:live&&(S.clock<6||S.clock>19),menu:!inGame})
+ sound.update(dt,{battle:battle>0&&live,storm:live&&S.weather===2,rainPower:live?localWeather.storm:0,sea:live&&S.aboard,night:live&&(S.clock<6||S.clock>19),menu:!inGame&&!workshop})
  if(catchGame)catchGame.update(dt)
  if(page==='journal'&&tab==='look'&&preview)showPortrait(ms,dt)
  if(!live&&ready&&crew.connected&&mode==='pause'){
@@ -1797,6 +1799,13 @@ function yard(){
 }
 
 function handle(a){
+ if(a==='workshop'&&!inGame&&!workshop){
+  $('title').hidden=true
+  try{
+   workshop=openWorkshop({play,muted:()=>opts.muted,toggleSound(){opts.muted=!opts.muted;pref()},exit(){workshop=null;$('title').hidden=false;menuTitle()}})
+  }catch(e){console.error(e);$('title').hidden=false;panel('Werft nicht verfügbar','<p>Die Werft braucht WebGL 2. Öffne das Spiel in Chrome oder Edge mit Hardwarebeschleunigung.</p>','error')}
+  return
+ }
  if(a==='ferry')return east(S)?backToSea():toCity()
  if(a==='city')return begin(!slot).then(()=>{if(!inGame)return;if(mode==='intro')introEnd();toCity()})
  if(a==='signalRoute'){
@@ -1870,6 +1879,10 @@ document.addEventListener('input',e=>{
 })
 addEventListener('keydown',e=>{
  let code=e.code
+ if(workshop){
+  if(code==='Escape'&&!e.repeat){e.preventDefault();workshop.back()}
+  return
+ }
  if(talkBox.open){
   if(e.code==='Escape'){e.preventDefault();talkBox.close()}
   return

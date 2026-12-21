@@ -13,7 +13,8 @@
     "test:social": "node build.cjs --dev && node socialQA.cjs && node crewQA.cjs",
     "test:realm": "node build.cjs --dev && node realmQA.cjs && node coastQA.cjs",
     "test:weather": "node build.cjs --dev && node weatherQA.cjs",
-    "test:stormcrew": "node build.cjs --dev && node stormCrewQA.cjs"
+    "test:stormcrew": "node build.cjs --dev && node stormCrewQA.cjs",
+    "test:workshop": "node build.cjs && node workshopQA.cjs index.html"
   },
   "keywords": [],
   "author": "",

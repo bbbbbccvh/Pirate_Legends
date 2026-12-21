@@ -312,6 +312,10 @@ export function audio(){
         rush(t,430+jitter(50),2044,.183,.091,.52,fx,x,.047)
         rush(t+.087,1537,308,.277,.106,.64,fx,-x,.052)
         break
+      case 'plane':
+        rush(t,1720+jitter(180),490,.17,.10,.9,fx,x,.009)
+        thrum(t,113,74,.089,.073,'triangle',fx,x)
+        break
       case 'hammer':
         thrum(t,305+jitter(24),92,.108,.16,'triangle',fx,x)
         rush(t,2815,536,.083,.15,.78,fx,x,.002)

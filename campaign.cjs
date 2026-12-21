@@ -10,6 +10,9 @@ await page.click('[data-a=new]')
 await page.waitForSelector('#film:visible',{timeout:30000})
 await page.keyboard.press('Space')
 await page.evaluate(()=>{
+ // Reproduce the same encounters on the scripted route on every test run.
+ let seed=3417
+ Math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
  let g=testgame,s=g.state,K=g.keys,I=g.isles
  const tick=(n=1)=>g.step(n,1/30)
  const report=tag=>console.log(tag,'time',g.data.t.toFixed(1),[s.x,s.z,s.hp,s.boat.hp,s.chapter,s.gold,s.xp].map(Math.round).join(' '),g.interaction()?.label||'-')
