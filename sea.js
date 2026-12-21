@@ -81,7 +81,7 @@ export function createSea(scene,renderer,camera){
  uniform vec2 screen;
  void main(){
  vec2 x=world.xz;
- float coast=300.;
+ float coast=length(x-vec2(3300.,0.))-1595.;
  for(int i=0;i<${isles.length};i++){vec3 p=places[i];coast=min(coast,length(p.xy-x)-p.z);}
  vec2 u=x*.025;
  vec4 a=texture2D(noiseMap,u+vec2(.0,time*.011));

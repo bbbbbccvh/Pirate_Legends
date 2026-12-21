@@ -10,7 +10,8 @@
     "test:motion": "node build.cjs --dev && node gait.cjs",
     "test:release": "node build.cjs && node release.cjs",
     "test:crew": "node build.cjs --dev && node fleetQA.cjs && node storyQA.cjs && node repairQA.cjs",
-    "test:social": "node build.cjs --dev && node socialQA.cjs && node crewQA.cjs"
+    "test:social": "node build.cjs --dev && node socialQA.cjs && node crewQA.cjs",
+    "test:realm": "node build.cjs --dev && node realmQA.cjs && node coastQA.cjs"
   },
   "keywords": [],
   "author": "",

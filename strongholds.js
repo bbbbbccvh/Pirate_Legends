@@ -17,7 +17,7 @@ export function strongholds({scene,S,foes,attachShade,place,reward,save,toast,pl
   const n=p.state.stage
   if(n>=3)return
   const x=p.x,z=p.z+[7.5,1.3,-2.8][n]
-  const model=pirate({variant:5+p.i%2}),hp=[58,82,123][n]
+  const model=pirate({variant:5+p.i%2}),hp=[95,128,175][n]
   model.rotation.y=-Math.PI;scene.add(model);attachShade(model);place(model,{x,z})
   p.guard={model,x,z,yaw:Math.PI,home:{x,z},fort:p,i:p.i,hp,maxhp:hp,wait:.8,wind:0,stun:0,
    name:['Torwache','Hofwache','Kommandant'][n]+' · '+(n+1)+'/3'}

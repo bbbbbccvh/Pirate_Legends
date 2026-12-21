@@ -1,5 +1,6 @@
+import {paintKronhafen} from './mainchart.js'
 import {isles,beasts,factions,fortIds} from './world.js';
-const W=1320,H=1060,U=.49,V=.4,TAU=Math.PI*2;
+const W=1320,H=1060,U=.19,V=.19,TAU=Math.PI*2;
 const {sin,cos,hypot,min,max,abs}=Math
 const ink='#442b20',wine='#932d21',cream='#ffefbc',blue='#074f59';
 const hues=['#075d64','#57542a','#942d23'];
@@ -101,10 +102,10 @@ export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
  const c=canvas.getContext('2d'),{path,circle,at,label}=tools(c);
  if(!plate)plate=baseChart();
  c.drawImage(plate,0,0)
- const zoom=min(4,max(1,view.zoom||1)),cx=view.x||0,cz=view.z||0
+ const zoom=min(9,max(1,view.zoom||1)),cx=view.x||0,cz=view.z||0
  const X=x=>660+(x-cx)*U*zoom,Y=z=>530+(z-cz)*V*zoom
  const inside=(x,y,r=28)=>x+r>42&&x-r<W-42&&y+r>42&&y-r<H-42
- const scale=.54+.205*(zoom-1),k=scale*.48+.435
+ const scale=.36+.091*(zoom-1),k=scale*.48+.38
  c.save();c.beginPath();c.rect(42,42,W-84,H-84);c.clip()
  const wanted=[],occupied=[]
  const reserve=(x,y,w,h,weight=1)=>occupied.push({x,y,w,h,weight})
@@ -119,13 +120,13 @@ export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
    reserve(x,y,114,22,.58)
   }
  }
- for(let i=-1100;i<=1100;i+=100){
+ for(let i=-1900;i<=5200;i+=100){
   if(zoom<1.6&&i%200!==0)continue
   path([X(i),42,X(i),H-42],null,'#6f341929',1.25)
   path([42,Y(i),W-42,Y(i)],null,'#6f341929',1.25)
  }
  if(zoom>1){
-  const left=X(-1195),right=X(1195),top=Y(-1195),bottom=Y(1195)
+  const left=X(-1195),right=X(5190),top=Y(-1880),bottom=Y(1880)
   c.fillStyle='#5e332033'
   if(left>41)c.fillRect(42,42,left-42,H-84)
   if(top>41)c.fillRect(42,42,W-84,top-42)
@@ -142,6 +143,7 @@ export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
   shade.addColorStop(0,tint+'46');shade.addColorStop(1,tint+'00')
   c.fillStyle=shade;c.fillRect(x-r,y-r,r*2,r*2)
  }
+ if(state.districts&&X(4900)>35&&X(1700)<W-35)paintKronhafen(c,X,Y,state.districts,state.realm?.captured,zoom)
  const route=(p,q,stroke,thick,dash)=>{
   c.save();c.setLineDash(dash);path([X(p.x),Y(p.z),X(q.x),Y(q.z)],null,stroke,thick);c.restore()
  };
@@ -171,7 +173,7 @@ export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
   const x=X(o.x),y=Y(o.z),b=biome(o.i),ratio=zoom*U/scale
   if(!inside(x,y,max(105,r*ratio*scale)))continue
   reserve(x,y,r*U*zoom+3,max(r*V*zoom+5,port?46*scale:24*scale))
-  wanted.push({x,y,r:r*U*zoom+6,title:o.name,color:port?k:ink,priority:port?2:o.i<4?1.3:1,visited,port})
+  if(zoom>1||port||o.i===0)wanted.push({x,y,r:r*U*zoom+6,title:o.name,color:port?k:ink,priority:port?2:o.i<4?1.3:1,visited,port})
 
   at(X(o.x),Y(o.z),()=>{
    const island=new Path2D();
@@ -327,7 +329,7 @@ export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
    const color=owned?'#08756f':'#a32a22'
    circle(0,0,20,color,cream,3)
    path('M-13 11V-10H-9V-5H-5V-10H0V-5H5V-10H9V-5H13V11H4V5A4 4 0 0 0-4 5V11Z',cream,null)
-  },.94+zoom*.06)
+  },min(1.05,.44+zoom*.16))
  }
  if(state.mate){
   const r=state.mate,p=r.mark,violet='#7034be'
@@ -349,6 +351,10 @@ export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
  return event=>{
   const bounds=canvas.getBoundingClientRect();
   const x=cx+((event.clientX-bounds.left)/bounds.width*W-660)/(U*zoom),z=cz+((event.clientY-bounds.top)/bounds.height*H-530)/(V*zoom);
-  return Math.abs(x)<=1195&&Math.abs(z)<=1195?{x:Math.round(x),z:Math.round(z)}:null
+  return x>=-1195&&x<=5190&&Math.abs(z)<=1880?{x:Math.round(x),z:Math.round(z)}:null
  }
 }
+
+
+
+

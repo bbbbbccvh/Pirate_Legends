@@ -5,7 +5,7 @@ import {dist,wrap} from './world.js'
 // Events repeat across packets so a missing frame cannot undo a capture.
 const round=n=>Math.round(n*100)/100
 const int=(n,limit=1e7)=>Number.isInteger(n)&&n>=0&&n<=limit
-const pos=n=>Number.isFinite(n)&&Math.abs(n)<1500
+const pos=n=>Number.isFinite(n)&&Math.abs(n)<5500
 const rows=(a,max,check)=>Array.isArray(a)&&a.length<=max&&a.every(r=>Array.isArray(r)&&check(r))
 const ids=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(n=>int(n))
 export function validSea(w,host){

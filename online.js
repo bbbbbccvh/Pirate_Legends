@@ -6,14 +6,20 @@ const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const code=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>alphabet[n%32]).join('')
 const route=[1,2,3]
 const valid=(x,a,b)=>Number.isFinite(x)&&x>=a&&x<=b
+function validRealm(w){
+ const idx=(v,m)=>Number.isInteger(v)&&v>=0&&v<=m
+ return w&&idx(w.b,15)&&Array.isArray(w.q)&&w.q.length<=20&&w.q.every(i=>idx(i,19))
+ &&Array.isArray(w.d)&&w.d.length<=241&&w.d.every(a=>Array.isArray(a)&&idx(a[0],240)&&idx(a[1],2300))
+ &&Array.isArray(w.p)&&w.p.length<=15&&w.p.every(a=>Array.isArray(a)&&idx(a[0],240)&&valid(a[1],2800,3800)&&valid(a[2],-1250,-250)&&valid(a[3],-1e5,1e5)&&valid(a[4],0,1)&&idx(a[5],5)&&valid(a[6],0,1))
+}
 function validState(r,host){
- if(!r||!r.boat||!validDock(r.dock)||!validSea(r.world,host))return false
+ if(!r||!r.boat||!validRealm(r.realm)||!validDock(r.dock)||!validSea(r.world,host))return false
  const f=r.foe,hits=r.hit
  if(f&&f.id<0&&(!valid(f.px,-6,6)||!valid(f.pz,-10,10)||!valid(f.dealt,0,1000)))return false
- if(f&&(!Number.isInteger(f.id)||!valid(f.x,-1220,1220)||!valid(f.z,-1220,1220)||!valid(f.yaw,-1e6,1e6)||!valid(f.wind,0,1)||!valid(f.walk,0,1)||!Number.isInteger(f.combo)||!valid(f.combo,0,5)))return false
+ if(f&&(!Number.isInteger(f.id)||!valid(f.x,-1950,5260)||!valid(f.z,-1950,5260)||!valid(f.yaw,-1e6,1e6)||!valid(f.wind,0,1)||!valid(f.walk,0,1)||!Number.isInteger(f.combo)||!valid(f.combo,0,5)))return false
  if(hits&&(!Number.isInteger(hits.id)||!valid(hits.total,0,1000)))return false
  if(!Array.isArray(r.salvos)||r.salvos.length>3)return false
- for(const s of r.salvos)if(!s||!Number.isInteger(s.tier)||!valid(s.tier,0,2)||!Number.isSafeInteger(s.n)||!Number.isSafeInteger(s.id)||!Number.isInteger(s.gun)||!valid(s.gun,0,3)||![s.x,s.z,s.tx,s.tz].every(v=>valid(v,-1350,1350)))return false
+ for(const s of r.salvos)if(!s||!Number.isInteger(s.tier)||!valid(s.tier,0,2)||!Number.isSafeInteger(s.n)||!Number.isSafeInteger(s.id)||!Number.isInteger(s.gun)||!valid(s.gun,0,3)||![s.x,s.z,s.tx,s.tz].every(v=>valid(v,-2100,5400)))return false
  if(!valid(r.hull,0,500)||!valid(r.maxHull,1,500))return false
  if(r.ride!=null&&(!valid(r.ride.x,-5,5)||!valid(r.ride.z,-8,8)||!valid(r.ride.a,-3.15,3.15)||!Number.isInteger(r.ride.tier)||!valid(r.ride.tier,0,2)))return false
  if(r.gunSignal!=null&&(!Number.isSafeInteger(r.gunSignal)))return false
@@ -24,9 +30,9 @@ function validState(r,host){
  if(r.post!=null&&(!Number.isInteger(r.post.i)||!Number.isInteger(r.post.stage)||!valid(r.post.stage,0,4)))return false
  const h=r.hunt
  if(h&&(typeof h.active!=='boolean'||!Number.isInteger(h.fire)||!valid(h.fire,0,1e6)||!valid(h.damage,0,480)||!valid(h.elapsed,0,1e7)))return false
- if(r.mark!=null&&(!valid(r.mark.x,-1195,1195)||!valid(r.mark.z,-1195,1195)))return false
+ if(r.mark!=null&&(!valid(r.mark.x,-1950,5260)||!valid(r.mark.z,-1950,5260)))return false
  if(r.aid!=null&&(!Number.isSafeInteger(r.aid)||!valid(r.hp,0,500)||!valid(r.maxHp,1,500)))return false
- return ['x','z'].every(k=>valid(r[k],-1220,1220)&&valid(r.boat[k],-1220,1220))&&
+ return ['x','z'].every(k=>valid(r[k],-1950,5260)&&valid(r.boat[k],-1950,5260))&&
  valid(r.y,-10,150)&&valid(r.face,-1e6,1e6)&&valid(r.boat.a,-1e6,1e6)&&
  ['walk','attack','roll','guard'].every(k=>valid(r[k],0,1.001))&&
  ['swim','air','helm','aboard','active'].every(k=>typeof r[k]==='boolean')&&
@@ -63,7 +69,7 @@ export function online(read,changed,complete,receive){
   p.on('connect',async()=>{
    try{
     const key=await crypto.subtle.importKey('raw',await hash('seas-data-'+secret),'AES-GCM',false,['encrypt','decrypt'])
-    const topic='piratelegends/v3/'+Array.from((await hash('seas-room-'+secret)).slice(0,16),v=>v.toString(16).padStart(2,'0')).join('')+'/'
+    const topic='piratelegends/v4/'+Array.from((await hash('seas-room-'+secret)).slice(0,16),v=>v.toString(16).padStart(2,'0')).join('')+'/'
     const out=topic+(host?'a':'b'),dest=topic+(host?'b':'a')
     if(p!==peer)return
     async function send(){
@@ -83,7 +89,7 @@ export function online(read,changed,complete,receive){
      if(peer===p&&p.connected)p.publish(out,packet,{qos:0,retain:false})
     }
     p.on('message',async(name,packet)=>{
-     if(peer!==p||name!==dest||packet.length>16000||packet.length<30)return
+     if(peer!==p||name!==dest||packet.length>24000||packet.length<30)return
      let m
      try{
       const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:packet.subarray(0,12),additionalData:utf.encode(dest)},key,packet.subarray(12))
@@ -107,3 +113,4 @@ export function online(read,changed,complete,receive){
  return {start,stop,get room(){return room},get remote(){return remote},get status(){return status},
   get active(){return !!peer},get host(){return host},get connected(){return connected},get leg(){return leg},get target(){return isles[route[leg]]}}
 }
+

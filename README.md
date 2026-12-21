@@ -32,6 +32,12 @@ Die Crew teilt sich auch Wetter, Tageszeit und eroberte Festungen. Inventar und 
 
 Wählt nach dem Beitritt **P → Korallenkrone**. Segelt mit euren Schiffen zum Riff östlich vom Möwenstrand. Unter 96 m zielen die Kanonen automatisch auf die Riesenkrabbe. Feuert mit **F** und haltet euch beim Aufladen der Scheren in Bewegung. Unter halber Gesundheit verschießt sie drei Geschosse auf einmal. Beide Spieler müssen einen Treffer landen. Das geht auch auf demselben Schiff. Bei eurem ersten Sieg erhält jeder 220 Gold, 120 EP und zwei Mondperlen.
 
+## Kronhafen auf der Weltkarte
+
+Östlich der alten Inseln liegt Kronhafen. Auf **M** kannst du mit „Kronhafen · Kurs setzen“ die Küste markieren. Segle bis ans Ufer und steige mit **E** aus. **L** ist eine optionale Schnellreise zwischen Freihafen und der Startinsel. Der Menüeintrag „Kronhafen“ führt dich direkt dorthin.
+
+Mit **J** öffnest du vor Ort den Stadtplan mit neun Bezirken und 20 Aufträgen. Im Norden verteidigt eine Garnison von 240 Gegnern die Zitadelle. Sabotiere vier Depots oder besiege 50 Verteidiger, um Veyr herauszufordern. Achte im Kampf auf die roten Ringe.
+
 ## Treffer und Reparaturen
 
 Ein Einschlag reißt ein Loch in eine von sechs Rumpfpartien. Der Schiffsplan zeigt die betroffene Seite und den Wasserstand. Das Schiff bekommt Schlagseite und verliert Fahrt. Bei einem letzten Punkt Rumpfstärke bleibt euch kurz Zeit für eine Notreparatur. Bei 100 Prozent Wasser werdet ihr an die nächste Küste gerettet.
@@ -60,7 +66,7 @@ Du erhältst 180 Gold und 100 EP. Die eroberte Festung stellt das Feuer ein. Wä
 
 ## Einzelspieler · Aufbruch
 
-Öffne die Truhe am Wrack und segle zur Hafenstadt gegenüber. Mira Venn kennt den nächsten Teil der Geschichte. Die Welt umfasst 32 Inseln und sieben Häfen. Im zweiten Akt erwarten dich unter anderem ein Rennen durch acht Tore, Runenrätsel, die Jadewyrmin Syrra und zwei mögliche Enden.
+Öffne die Truhe am Wrack und segle zur Hafenstadt gegenüber. Mira Venn kennt den nächsten Teil der Geschichte. Die Welt umfasst 33 Inseln und sieben Häfen. Im zweiten Akt erwarten dich unter anderem ein Rennen durch acht Tore, Runenrätsel, die Jadewyrmin Syrra und zwei mögliche Enden.
 
 ## Bewegung und Fechten
 

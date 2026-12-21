@@ -96,7 +96,7 @@ export function radio({play,freeKeys,getSelf,canType}){
   if(!text||muted||now<lastIn)return
   lastIn=now+260
   line(alias(r.nick)||'Crew',text)
-  if(msg.spot&&Number.isFinite(msg.spot.x)&&Number.isFinite(msg.spot.z)&&Math.max(Math.abs(msg.spot.x),Math.abs(msg.spot.z))<=1200){
+  if(msg.spot&&Number.isFinite(msg.spot.x)&&Number.isFinite(msg.spot.z)&&Math.max(Math.abs(msg.spot.x),Math.abs(msg.spot.z))<=5200){
    here=msg.spot;pingUntil=now+14000;play('bell')
   }
   bubble.textContent=text;bubbleEnd=now+Math.min(9000,2850+text.length*48)
