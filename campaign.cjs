@@ -25,6 +25,10 @@ await page.evaluate(()=>{
     if(Math.abs(b)>.08)K.add(b<0?'KeyA':'KeyD')
     if(Math.abs(b)<.76)K.add('KeyW')
    }
+   // A disabled ship may block the return leg. Confirm the second volley
+   // just as a player would, since holding F deliberately preserves a prize.
+   if(fire&&s.aboard&&count%21===0&&g.actors.enemies.some(e=>e.disabled&&d(e)<14))
+    window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyF'}))
    if(fire)K.add('KeyF')
    tick()
   }

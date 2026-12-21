@@ -123,7 +123,7 @@ export function aftermath(scene,state,play,burst,reward,got){
    let k=clamp(d.age/length)
    if(!d.released&&k>.35){d.released=true;release(d);play('splash')}
    let yaw=d.base.a+.13*sin(k*PI)
-   m.position.y=.12*sin(t*2)-k*k*(e.boss?23:20)+.48*sin(k*PI)
+   m.position.y=tide(e.x,e.z,t)*(1-k)+.12*sin(t*2)-k*k*(e.boss?23:20)+.48*sin(k*PI)
    m.position.x=e.x+sin(e.a)*k*2
    m.position.z=e.z-cos(e.a)*k*2
    m.userData.animate?.(t,e.boss?1-k:.09)

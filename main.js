@@ -22,6 +22,7 @@ import {pirate} from './characters.js'
 import {ship,monster,wreck} from './ships.js'
 import {island,chest} from './islands.js'
 import {createSea} from './sea.js'
+import {floatHull,weatherAt,setOceanTime,waterForce} from './weather.js'
 import {drawMap} from './map.js'
 import {aftermath,holdPosition} from './aftermath.js'
 import {adventure,hints} from './adventure.js'
@@ -51,6 +52,7 @@ let catchGame=null
 let realm
 function islandAt(p){if(east(p)){loadLand(scene);return mainland}return nearest(isles,p)}
 function warp(p){
+ if(challenge||stroll)return toast('Zuerst ans Ruder zurückkehren.')
  clearMotion();challenge=stroll=ladder=null;S.aboard=false;S.x=p.x;S.z=p.z+3;S.angle=face=orbit=velocity=0;pitch=.31;zoom=1
  S.mark=null;swimming=air=false;grounded=visualY=ground(S);invul=4;instant=true;syncActor(0);save()
 }
@@ -183,11 +185,11 @@ const crew=online(()=>{
  const p=hero.position,b=S.boat
  return {realm:realm.pack(),world:sea.pack(crew.host,challenge?.ship,storySet.pack()),x:p.x,y:p.y,z:p.z,face,walk,swim:swimming,air,attack:attack?1-attack/cuts[combo].duration:0,combo,roll:roll?1-roll/.48:0,guard,
   ride:riding()?{x:stroll.x,z:stroll.z,a:wrap(face-stroll.bearing),tier:crew.remote.tier}:null,
-  foe:liveFoe(),hit:lastHit,salvos:fireView,gunSignal,dock:care.pack(),hull:S.boat.hp,maxHull:armor(),boarding:!!challenge,helm:S.aboard&&!stroll&&!challenge,aboard:S.aboard&&!challenge&&!riding(),boat:{x:b.x,z:b.z,a:b.a},tier:S.tier,sail:sailColor(),hunt:raid?.snapshot(),post:forts?.snapshot(),
+  foe:liveFoe(),hit:lastHit,salvos:fireView,gunSignal,dock:care.pack(),hull:S.boat.hp,maxHull:armor(),boarding:!!challenge,helm:S.aboard&&!stroll&&!challenge,reefed:reefing(),aboard:S.aboard&&!challenge&&!riding(),boat:{x:b.x,z:b.z,a:b.a},tier:S.tier,sail:sailColor(),hunt:raid?.snapshot(),post:forts?.snapshot(),
   ...look(),nick:ownName(),...talkBox.outgoing(),vt:performance.now(),
   metres,fall,turnLag,moveX,moveZ,dodgeAngle:wrap(dodgeDir-face),hurt:clamp(hurt*3),sword:S.sword,climb:climbing,sprint:sprintActive,
   landing:landPower*smooth(0,.225,landing),rungY:ladder?grounded-ladder.base:null,tension:threat,deckLift,hitSide,
-  hp:S.hp,maxHp:life(),aid,mark:S.mark||null,clock:S.clock,weather:S.weather,active:mode==='play'}
+  hp:S.hp,maxHp:life(),aid,mark:S.mark||null,clock:S.clock,oceanTime:S.oceanTime,weather:S.weather,active:mode==='play'}
 },joined=>{
  lastHit=null;fireView=[];remoteShot=0
  for(const f of foes)f.localDamage=f.partnerDamage=0
@@ -221,6 +223,10 @@ const crew=online(()=>{
  else toast('Drei Küsten · Koop-Reise geschafft!',5)
 },r=>{
  talkBox.receive(r)
+ if(!crew.host&&Number.isFinite(r.oceanTime)){
+  const delta=r.oceanTime-S.oceanTime
+  S.oceanTime+=abs(delta)>1?delta:delta*.24
+ }
  realm.receive(r.realm)
  care.receive(r)
  signalQuest.advance(r.dock.signal)
@@ -410,6 +416,8 @@ async function begin(fresh,coop=false){
  close();multi=coop;mode='loading';$('load').hidden=false
  await frame();await frame()
  S=fresh?base():structuredClone(slot)
+ if(!Number.isFinite(S.oceanTime))S.oceanTime=0
+ advanceSea(0)
  care=carpentry(S,armor,{toast,play,save,hammer:patchBurst})
  if(multi)fresh=false
  if(portraitSave)Object.assign(S,portraitSave)
@@ -507,6 +515,7 @@ function introEnd(){
  save()
 }
 function intro(dt){
+ advanceSea(dt)
  tour+=dt
  const lines=['','Man sagt, das Meer vergisst keinen Namen.','Nur den meiner Mannschaft hat es verschluckt.','Und dort, jenseits der Brandung …','… läutet die Glocke meines gesunkenen Schiffs.','']
  let i=[.75,4.4,8.35,11.3,15.2].filter(v=>tour>=v).length
@@ -537,7 +546,7 @@ function view(dt){
  let len=(sailing?20+S.tier*1.6+abs(velocity)*.12:challenge?6.6:6.1)*zoom
  if(sailing){
   let offset=lock*len*.31
-  focus.set(S.boat.x+cos(heading)*offset,3.8+S.tier*.4,S.boat.z+sin(heading)*offset)
+  focus.set(S.boat.x+cos(heading)*offset,3.8+S.tier*.4+vessel.position.y*.66,S.boat.z+sin(heading)*offset)
  }
  else focus.copy(hero.position).y+=lerp(1.53,1.14,hero.userData.motion.water||0)-hang*.17
  if(challenge||stroll)focus.y+=.12
@@ -548,11 +557,11 @@ function view(dt){
   len=lerp(len,(23+tier*1.6)*zoom,passenger)
   focus.x=lerp(focus.x,pos.x+cos(heading)*len*.31,passenger)
   focus.z=lerp(focus.z,pos.z+sin(heading)*len*.31,passenger)
-  focus.y=lerp(focus.y,3.8+tier*.4,passenger)
+  focus.y=lerp(focus.y,3.8+tier*.4+pos.y*.66,passenger)
  }
  const elevation=pitch-passenger*.14
  camTarget.set(-sin(heading)*cos(elevation)*len,sin(elevation)*len,cos(heading)*cos(elevation)*len).add(focus)
- camTarget.y=max(.58,camTarget.y)
+ camTarget.y=max(.58,camTarget.y,tide(camTarget.x,camTarget.z,t)+.95)
  if(!sailing&&!challenge&&!stroll){
   let a=islandAt(S),d=new V()
   if(dist(a,S)<a.r+12)for(let k=.18;k<1.;k+=.04){
@@ -571,7 +580,7 @@ function view(dt){
   }
  }
  cam.position.lerp(camTarget,instant?1:1-Math.exp(-dt*17));instant=false
- cam.position.y+=quake*(Math.random()-.5)
+ cam.position.y=max(cam.position.y+quake*(Math.random()-.5),tide(cam.position.x,cam.position.z,t)+.48)
  if(!S.aboard)for(const b of [S.boat,...enemies]){
    if(!b.boss&&dist(S,b)<21&&boomLimit(focus,cam.position,b,.24)<1)cam.position.copy(camTarget)
  }
@@ -579,14 +588,9 @@ function view(dt){
  cam.fov=lerp(cam.fov,targetFOV,1-Math.exp(-dt*5));cam.updateProjectionMatrix()
  cam.lookAt(focus);cam.updateMatrixWorld()
 }
-function floatBoat(obj,b,scale=1){
- // Sample waves at the bow, stern and beam and damp the response with
- // an analytic filter so speed does not create rapid pitching.
- let u=t*1.14+b.x*.083+b.z*.095,w=t*1.57+b.z*.153-b.x*.071
- let rollAmt=.028*cos(u)+.014*sin(w)
- let bank=obj===vessel?-.065*turn*clamp(velocity/15,-1,1):0
- obj.position.set(b.x,.079*sin(u)+.05*cos(w),b.z)
- obj.rotation.set(.018*sin(u+.5)+.01*cos(w*1.11),-b.a,rollAmt*scale+bank,'YXZ')
+function floatBoat(obj,b){
+ const bank=obj===vessel?-.065*turn*clamp(velocity/15,-1,1):0
+ floatHull(obj,b.x,b.z,b.a,b.scale||scaleOf(b),bank,t,isles)
 }
 const tiltAxis=new V(0,1,0),yawRotation=new T.Quaternion()
 function alignToDeck(o,root,a){
@@ -597,7 +601,7 @@ function syncActor(dt){
  floatBoat(vessel,b)
  vessel.position.y-=b.flood*.004
  vessel.rotation.z+=listAngle(b)
- hull.userData.animate(t,abs(velocity)/17,turn)
+ hull.userData.animate(t,abs(velocity)/17,turn,reefing())
  hull.userData.condition(b.open,b.patched,S,t)
  party.forEach((g,i)=>g.userData.animate(t+i,dt,{shipScale:b.scale}))
  let deck=challenge||stroll
@@ -831,7 +835,7 @@ function onFoot(dt){
   let h=terrain(S)
   if(h>grounded+1.85&&!swimming&&!climbing){S.x=ox;S.z=oz;h=terrain(S)}
   let level=tide(S.x,S.z,t)-.88
-  swimming=h<(swimming?-.61:-.83)&&grounded<(swimming?-.25:-.51)&&fall<=0
+  swimming=h<(swimming?-.61:-.83)&&(swimming||grounded<max(-.51,level+.35))&&fall<=0
   if(swimming){grounded=level;air=false;fall=0;roll=attack=0;impact=false;holdJump=canJump=loadTime=hang=landing=0}
   else if(climbing){grounded=min(h,grounded+dt*3.1);fall=0;air=false}
   else grounded=verticalMotion(dt,grounded,h)
@@ -872,22 +876,34 @@ function verticalMotion(dt,y,h){
  }
  return y
 }
+function reefing(){return !!(S.aboard&&!stroll&&!challenge&&rough>.08&&down('Space'))}
 function sail(dt){
  const b=S.boat
  let steer=+down('KeyD')+down('ArrowRight')-down('KeyA')-down('ArrowLeft')
- turn=lerp(turn,clamp(steer,-1,1)*(1.27-S.tier*.09),1-Math.exp(-dt*4))
- b.a+=turn*dt;S.angle=b.a
+ const {windX,windZ}=localWeather
+ const cross=cos(b.a)*windX+sin(b.a)*windZ,along=sin(b.a)*windX-cos(b.a)*windZ
+ const reefed=reefing(),force=rough*(reefed?.26:1)
+ const phase=b.x*.067+b.z*.047-S.oceanTime*.89
+ const gust=.65+.23*sin(S.oceanTime*1.83)+.12*sin(S.oceanTime*3.4)
+ const sailLoad=clamp(abs(velocity)/6)
+ turn=lerp(turn,clamp(steer,-1,1)*(1.27-S.tier*.09)*(1-.36*force),1-Math.exp(-dt*(4-2.1*force)))
+ b.a+=(turn+force*sailLoad*(cross*(.16*gust+.21*cos(phase))+.063*sin(phase*1.86)))*dt;S.angle=b.a
  const speed=care.speed*(15+S.tier*2+S.skill[2]*1.4+(S.crew.includes(0)?3:0))*(down('ShiftLeft')||down('ShiftRight')?1.24:1)*(S.ending==='Freie Strömung'?1.15:1)
- let throttle=down('KeyW')?speed:down('KeyS')?-6:0
+ const drag=rough*(reefed?.50:.29-.16*along+.102*cos(phase)*abs(along))
+ let throttle=(down('KeyW')?speed:down('KeyS')?-6:0)*(1-drag)
  velocity=lerp(velocity,throttle,1-Math.exp(-dt*(throttle?.91:2.55)))
  b.x+=sin(b.a)*velocity*dt;b.z-=cos(b.a)*velocity*dt
+ if(force>0){
+  const drift=force*sailLoad*(1.55*gust+.63*sin(phase))
+  b.x+=windX*drift*dt;b.z+=windZ*drift*dt
+ }
  if(coast(b)){if(abs(velocity)>8)play('splash');velocity*=.55}
  if(reef(12))pushFrom(b,raid.boss,12)
  for(let e of enemies)if(e.hp>0)pushFrom(b,e,e.boss?10:7.7)
  coast(b);walk=0
  if(abs(velocity)>2&&(windTimer-=dt)<0){
-  windTimer=.066
-  for(let i of [-1,1])burst(new V(i*1.78,.11,-2.62).applyQuaternion(vessel.quaternion).add(vessel.position),3)
+  windTimer=.066-.021*rough
+  for(let i of [-1,1])burst(new V(i*1.78,.11,-2.62).applyQuaternion(vessel.quaternion).add(vessel.position),3+Math.round(rough*max(0,cos(phase))*6))
  }
  trackShip(b,b.a,dt)
 }
@@ -1127,6 +1143,7 @@ function hookAction(){
  }
 }
 function shot(from,to,owner,damage,span,target=null){
+ from.y+=tide(from.x,from.z,t)
  let model=new T.Mesh(ballGeo,owner?ballMat:black)
  scene.add(model);model.position.copy(from)
  balls.push({model,from,to,owner,damage,span,age:0,volley,target})
@@ -1175,7 +1192,7 @@ function sink(e,boarding=false,mirrored=false){
 function projectiles(dt){
  for(let j=balls.length-1;j>=0;j--){
   let b=balls[j],u=clamp((b.age+=dt)/b.span)
-  let p=b.model.position.lerpVectors(b.from,b.to,u);p.y+=sin(u*PI)*b.span*(b.owner?5.8:3.1)
+  let p=b.model.position.lerpVectors(b.from,b.to,u);p.y+=sin(u*PI)*b.span*(b.owner?5.8:3.1)+u*tide(b.to.x,b.to.z,t)
   if(u<1)continue
   let hit=false
   if(raid&&b.target===raid.boss){
@@ -1372,7 +1389,7 @@ function animateWorld(dt){
  for(let f of enemies){
   let d=dist(S,f),m=f.model;m.visible=d<(f.boss?260:350)
   if(!m.visible)continue
-  if(f.boss){place(m,f,0);m.rotation.y=-f.a;m.userData.animate(t,d<100?1:.16)}
+  if(f.boss){place(m,f,tide(f.x,f.z,t));m.rotation.y=-f.a;m.userData.animate(t,d<100?1:.16)}
   else{floatBoat(m,f);m.userData.animate(t,.38);if(f.open)m.userData.condition(f.open,0,null,t)}
  }
  for(let c of crates){
@@ -1400,7 +1417,17 @@ function randomEvent(){
   if(crates.length>6)crates.shift().model.removeFromParent()
  }
 }
+let localWeather=weatherAt(0,0),rough=0
+function advanceSea(dt){
+ S.oceanTime+=dt
+ setOceanTime(S.oceanTime)
+ const p=S.aboard&&!stroll&&!challenge?S.boat:S
+ localWeather=weatherAt(p.x,p.z,S.oceanTime)
+ rough=waterForce(p.x,p.z,localWeather.storm,isles)
+ S.weather=localWeather.storm>.4?2:localWeather.mist>.45?1:0
+}
 function update(dt){
+ advanceSea(dt)
  if(challenge?.next>0&&(challenge.next-=dt)<=0)nextDefender()
  
  let count=max(1,Math.ceil(dt*70))
@@ -1421,7 +1448,7 @@ function simulate(dt){
  holdJump=max(0,holdJump-dt);canJump=max(0,canJump-dt);landing=max(0,landing-dt)
 
  S.clock=(S.clock+dt/36)%24
- if((!multi||crew.host)&&(S.weatherTime-=dt)<=0){S.weather=S.weather?0:Math.random()>.5?1:2;S.weatherTime=S.weather?38+Math.random()*38:95+Math.random()*110;toast(['Der Himmel klart auf.','Nebel zieht auf.','Gewitter im Anmarsch!'][S.weather])}
+
  if((!multi||crew.host)&&(events-=dt)<0)randomEvent()
  if(S.aboard&&!riding()&&!challenge&&care.flood(dt)){harm(0,true);return}
  const working=down('KeyR')&&!air&&!roll&&!attack&&!['KeyW','KeyS','KeyA','KeyD','KeyF','Mouse','Space'].some(down)
@@ -1516,9 +1543,20 @@ function hud(dt){
  if(stroll&&o)prompt=care.pending?'Crew bestätigt Reparatur …':care.job?'Flicken · '+Math.floor(100*care.job.progress)+' %':o.ready?key('R')+' Halten · '+(S.wood?'1 Eichenbrett':'Segeltuch · langsamer'):o.name+' · '+Math.ceil(o.distance)+' m　'+key('R')+' Leck zeigen'
  if(show&&e.wind>.196&&e.wind<.48)prompt=key('X')+' Jetzt parieren!'
  html('action',prompt)
+ {
+ const w=localWeather
+ let flag=w.storm>.12?(w.storm>.68?'Gewitter':'Regenfront'):w.mist>.22?'Nebel':''
+ if(sailing&&rough>.08){
+  const gust=cos(S.boat.a)*w.windX+sin(S.boat.a)*w.windZ
+  const label=abs(gust)>.48?(gust>0?'Abdrift rechts':'Abdrift links'):sin(S.boat.a)*w.windX-cos(S.boat.a)*w.windZ>0?'Rückenwind':'Gegenwind'
+  flag='<b>'+(down('Space')?'Gerefft':rough>.65?'Sturm':'Seegang')+'</b>'+label
+ }
+ html('weatherFlag',flag)
+ }
  let tips=sailing?[['W S','Fahrt'],['A D','Ruder'],['F','Feuer'],['R','Reparatur'],['G','Deck'],[show?'E':'T',show?'Entern':'Angeln']]:
  riding()?[['WASD','Deck'],['F','Kanonen'],['C','Kamera'],['G','Zurück']]:challenge||stroll?[['WASD','Deck'],['G','Zurück'],[stroll?'T':'X',stroll?'Angeln':'Parieren']]:
  [['WASD','Bewegen'],['Shift','Sprint'],['R','Heilen']]
+ if(sailing&&rough>.08)tips[5]=['Leertaste',down('Space')?'Gerefft':'Reffen']
  html('shortcuts',tips.map(([k,label])=>'<span>'+key(k)+' '+label+'</span>').join(''))
  html('inventoryKeys','<span>'+key('M')+' Karte</span><span>'+key('I')+' Inventar</span><span>'+key('Esc')+' Menü</span>')
  $('damage').style.opacity=clamp(hurt*2)
@@ -1528,10 +1566,11 @@ function loop(ms){
  let raw=last?(ms-last)/1000:0,dt=clamp(raw,0,.065)
  last=ms
  let live=mode==='play'||mode==='intro'
- sound.update(dt,{battle:battle>0&&live,storm:live&&S.weather===2,sea:live&&S.aboard,night:live&&(S.clock<6||S.clock>19),menu:!inGame})
+ sound.update(dt,{battle:battle>0&&live,storm:live&&S.weather===2,rainPower:live?localWeather.storm:0,sea:live&&S.aboard,night:live&&(S.clock<6||S.clock>19),menu:!inGame})
  if(catchGame)catchGame.update(dt)
  if(page==='journal'&&tab==='look'&&preview)showPortrait(ms,dt)
  if(!live&&ready&&crew.connected&&mode==='pause'){
+  advanceSea(dt)
   if(crew.host){shareCombat(crew.remote);shipsAI(dt);projectiles(dt)}
   else sea.follow(dt)
  }
@@ -1572,7 +1611,7 @@ function loop(ms){
    }
 
   }
-  if(r&&!crew.host){S.clock=r.clock;S.weather=r.weather}
+  if(r&&!crew.host)S.clock=r.clock
  }
  wake.update(t,dt,vessel,S.boat.scale,dist(S,S.boat)<250)
  const friend=crew.remote
@@ -1897,7 +1936,7 @@ $('view').onpointermove=e=>{
 addEventListener('pointerup',e=>{drag=null;keys.delete('Mouse')})
 $('view').onwheel=e=>{if(mode==='play')zoom=clamp(zoom+e.deltaY*.001,.51,1.58)}
 if(invitation){try{history.replaceState(null,'',location.href.split('#')[0])}catch{}openCrew()}
-if(DEBUG)globalThis.testgame={get realm(){return realm},hitShip(damage,side,index){
+if(DEBUG)globalThis.testgame={get weather(){return {...localWeather,rough,velocity}},weatherAt,tide,get realm(){return realm},hitShip(damage,side,index){
  const b=S.boat,z=stations[index].z*b.scale
  harm(damage,true,boatPoint(b,side*33,z),boatPoint(b,0,z))
 },get job(){return care.job},fleet:()=>enemies.map(({uid,x,z,hp,disabled,i})=>({uid,x,z,hp,disabled:!!disabled,i})),coop:()=>multi&&inGame,get forts(){return forts.forts},get hunt(){return raid?.boss},get remote(){return crew.remote},get state(){return S},get mode(){return mode},get data(){return {t,tour,grounded,mode,challenge:!!challenge,stroll:!!stroll,swimming,walk,air,landing,fall,roll,attack,combo,metres,deckLift,climbing,stats:renderer?.info.render}},step:(count,dt=1/60)=>{for(let i=0;i<count&&mode==='play';i++){t+=dt;update(dt);animateWorld(dt);view(dt)}hud(dt)},render:()=>{instant=true;syncActor(.016);view(.016);render(.016)},isles,keys,get actors(){return {storySet,watch,seabed,hero,foes,npcs,enemies,trophies,challenge,stroll,vessel,hull}},tele(x,z,a=0){S.x=x;S.z=z;S.angle=face=a;if(S.aboard){S.boat.x=x;S.boat.z=z;S.boat.a=a}velocity=0;grounded=ground(S);instant=true},handle,interaction,close,save,hullClearance,boomLimit,deckClamp,independentDeck,ground,coast,quest,begin,board,heal,strike,progress,draw:()=>renderer.domElement.toDataURL(),cam:()=>cam}

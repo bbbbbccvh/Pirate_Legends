@@ -1,4 +1,5 @@
 import {paintKronhafen} from './mainchart.js'
+import {fronts,fogBanks} from './weather.js'
 import {isles,beasts,factions,fortIds} from './world.js';
 const W=1320,H=1060,U=.19,V=.19,TAU=Math.PI*2;
 const {sin,cos,hypot,min,max,abs}=Math
@@ -96,6 +97,81 @@ function compass(c){
   path('M-83 22Q-41 15 -8 21L0 17L8 21Q41 15 83 22',null,ink,1.5)
  })
 }
+// Draw weather washes below the routes. Ink the symbols only once all ports
+// and ships have reserved their places, so a moving squall never hides a pin.
+function weatherLayer(c,t,X,Y,zoom,inside){
+ const {path,circle,at,label}=tools(c),symbols=[]
+ const slate='#253d5b',silver='#416c76'
+ function icon(storm){
+  if(storm){
+   const cloud='M-14 3C-24 3 -23 -11 -14 -11C-9 -24 7 -22 11 -13C23 -14 25 3 14 3Z'
+   path(cloud,slate,cream,6);path(cloud,slate,'#132f48',2)
+   path('M-12 -9Q-6 -19 2 -15',null,'#9fb5bb',2)
+   path('M-3 -7L-11 9H-2L-7 22L11 2H3L8 -7Z','#ffcb50','#213452',2.4)
+  }else{
+   const banks='M-18 -9H6Q16 -9 13 -15M-13 0H19M-20 9H3Q12 9 10 14'
+   path(banks,null,cream,9);path(banks,null,silver,4.5)
+  }
+ }
+ c.save()
+ if(zoom===1){
+  // Keep the decorative title bands and legend clear of approaching fronts.
+  c.beginPath();c.rect(42,138,W-84,H-276);c.clip()
+ }
+ for(const field of [fogBanks,fronts]){
+  const future=field(t+3),storm=field===fronts,tint=storm?slate:silver
+  field(t).forEach(({x,z,r},i)=>{
+   const px=X(x),py=Y(z),radius=r*U*zoom
+   if(!inside(px,py,radius))return
+   const {x:nx,z:nz}=future[i],a=Math.atan2(nz-z,nx-x)
+   const wash=c.createRadialGradient(px,py,0,px,py,radius)
+   wash.addColorStop(0,storm?'#2336539c':'#d9ecebcf')
+   wash.addColorStop(.42,storm?'#34486983':'#99b6ba9f')
+   wash.addColorStop(.78,storm?'#51648245':'#8faeb147')
+   wash.addColorStop(1,tint+'00')
+   c.fillStyle=wash;c.fillRect(px-radius,py-radius,radius*2,radius*2)
+   at(px,py,()=>{
+    c.save();c.setLineDash(storm?[8,7]:[3,7])
+    circle(0,0,radius*.92,null,tint+'ae',2)
+    c.restore()
+    // Engraved hatching separates driving rain from low horizontal fog.
+    for(let i=0;i<17;i++){
+     const y=(i-8)*radius*.094
+     const w=radius*(.36+.44*cos(i*2.7)**2)*Math.sqrt(1-(y/radius)**2)
+     path([-w,y,w,y],null,storm?'#23345148':'#fffad9a8',storm?1.6:3.1)
+    }
+   },1,storm?-1.07:0)
+   if(hypot(nx-x,nz-z)>.1&&hypot(nx-x,nz-z)<r)at(px,py,()=>{
+    const tip=.85*radius
+    const arrow=[tip-33,0,tip,0,tip-12,-8,tip,0,tip-12,8]
+    path(arrow,null,cream,7);path(arrow,null,tint,3.8)
+   },1,a)
+   symbols.push({px,py,radius,storm})
+  })
+ }
+ c.restore()
+ return (occupied,route)=>{
+  const yInset=zoom===1?138:43
+  for(const {px,py,radius,storm} of symbols){
+   const scale=min(1.2,.9+zoom*.06),size=22*scale
+   // Find open paper inside the cell. Keep a clear channel over the course.
+   for(let j=0;j<=48;j++){
+    const d=j?min(115,radius*.8)*Math.ceil(j/12)/4:0
+    const x=px+d*cos(j*2.4),y=py+d*sin(j*2.4)
+    if(x<43+size||x>W-43-size||y<yInset+size||y>H-yInset-size)continue
+    if(occupied.some(o=>abs(o.x-x)<o.w+size&&abs(o.y-y)<o.h+size))continue
+    if(route&&c.isPointInStroke(route,x,y))continue
+    at(x,y,()=>icon(storm),scale)
+    occupied.push({x,y,w:size,h:size,weight:1.75})
+    break
+   }
+  }
+  if(zoom===1)for(const [x,storm] of [[945,true],[1129,false]]){
+   at(x,964,()=>icon(storm),.94)
+   label(storm?'Gewitter':'Nebel',x+(storm?79:64),965,27,storm?slate:silver)
+  }
+ }
+}
 export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
  if(canvas.width!==W)canvas.width=W;
  if(canvas.height!==H)canvas.height=H;
@@ -144,7 +220,10 @@ export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
   c.fillStyle=shade;c.fillRect(x-r,y-r,r*2,r*2)
  }
  if(state.districts&&X(4900)>35&&X(1700)<W-35)paintKronhafen(c,X,Y,state.districts,state.realm?.captured,zoom)
+ const drawWeatherIcons=weatherLayer(c,state.oceanTime||0,X,Y,zoom,inside)
+ let channel
  const route=(p,q,stroke,thick,dash)=>{
+  channel=new Path2D();channel.moveTo(X(p.x),Y(p.z));channel.lineTo(X(q.x),Y(q.z))
   c.save();c.setLineDash(dash);path([X(p.x),Y(p.z),X(q.x),Y(q.z)],null,stroke,thick);c.restore()
  };
  const player=state.aboard?state.boat:state;
@@ -312,6 +391,9 @@ export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
   label(title,tx,ty,font,color,'alegreya','#f5dba4',6,beast?'italic':'')
   if(visited)path([-21+tx,ty+h,-4+tx,ty+h,tx,ty+h+3,4+tx,ty+h,21+tx,ty+h],null,color,1.8)
  }
+ for(const p of state.districts||[])reserve(X(p.x),Y(p.z)+10,zoom>1||[8,0,3].includes(p.i)?98:18,34)
+ reserve(X(3300),Y(0),151,25)
+ c.save();c.lineWidth=44;drawWeatherIcons(occupied,channel);c.restore()
  wanted.sort((a,b)=>b.priority-a.priority).forEach(place)
  if(goal)at(X(goal.x),Y(goal.z),()=>{
   circle(0,0,19,'#ffb92080','#9f4b11',4);

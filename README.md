@@ -38,6 +38,12 @@ Wählt nach dem Beitritt **P → Korallenkrone**. Segelt mit euren Schiffen zum 
 
 Mit **J** öffnest du vor Ort den Stadtplan mit neun Bezirken und 20 Aufträgen. Im Norden verteidigt eine Garnison von 240 Gegnern die Zitadelle. Sabotiere vier Depots oder besiege 50 Verteidiger, um Veyr herauszufordern. Achte im Kampf auf die roten Ringe.
 
+## Segeln im Sturm
+
+Auf der Seekarte **M** zeigen Wolken mit Blitzen drei wandernde Gewitter an. Die hellen Streifen markieren Nebel. Die Pfeile an den Rändern zeigen, wohin das jeweilige Wetter zieht. Die Fronten bewegen sich auch über Inseln. An den Küsten lässt der Wellengang nach.
+
+Am Ruder erscheint unter dem Kompass ein Hinweis auf Gegenwind, Rückenwind oder Abdrift. **Halte die Leertaste**, um im Seegang die Segel zu reffen. Das hilft bei Seitenwind und macht das Ruder wieder direkter. Mit vollen Segeln bist du bei Rückenwind schneller. In einer Crew gilt dieselbe Wetterkarte für alle. An unterschiedlichen Orten kann die See unterschiedlich aussehen.
+
 ## Treffer und Reparaturen
 
 Ein Einschlag reißt ein Loch in eine von sechs Rumpfpartien. Der Schiffsplan zeigt die betroffene Seite und den Wasserstand. Das Schiff bekommt Schlagseite und verliert Fahrt. Bei einem letzten Punkt Rumpfstärke bleibt euch kurz Zeit für eine Notreparatur. Bei 100 Prozent Wasser werdet ihr an die nächste Küste gerettet.
@@ -87,6 +93,7 @@ Du erhältst 180 Gold und 100 EP. Die eroberte Festung stellt das Feuer ein. Wä
 | Taste | Aktion |
 | --- | --- |
 | WASD, Umschalt, Leertaste | Bewegen oder steuern, sprinten, springen |
+| Leertaste am Ruder halten | Bei Seegang Segel reffen |
 | Rechte Maustaste ziehen | Kamera drehen |
 | E | Interagieren, an Bord gehen, anlegen, entern |
 | G | Zwischen Ruder und Deck wechseln oder vom Gegner zurückkehren |
@@ -103,6 +110,9 @@ Zum Spielen genügt die Datei oben. Für die Entwicklung brauchst du Node.js und
 - `npm run build` erzeugt die eigenständige `index.html`.
 - `npm test` erzeugt die lokale Testversion und prüft Bewegung, Rumpfkollisionen, die Kampagne, Kämpfe, Beute, Kartenfunktionen, Spielstände, die neue Werft, Selas Rettung und Wassereinbruch. Die Tests kürzen einige Reisewege ab.
 - `npm run test:release` baut die Spielversion und prüft offline Intro, erste Truhe, Karte und Laden des Spielstands.
+- `npm run test:realm` prüft die Anfahrt über die offene See, Aufträge und Fortschritt der Zitadelle.
+- `npm run test:weather` prüft den Seegang, Abdrift und das Reffen bei Sturm.
+- `npm run test:stormcrew` prüft mit zwei Browserprofilen die Wetterkarte und das Reffen im Koop.
 - `npm run test:online` prüft mit zwei Browserprofilen den Raumbeitritt, Outfits, gemeinsame Kartenpunkte, Heilung, die Reise, die Korallenkrone und eine gemeinsame Eroberung.
 - `npm run test:crew` prüft beide Rollen am Ruder, den Enterkampf, das Versenken, die Fassbergung, gemeinsame Kapitel den Schutz der Solo-Spielstände und Reparaturen durch den Mitfahrer.
 - `npm run test:social` prüft Charaktere, Einladungslink, Chat, gemeinsame Decks und Landkämpfe.

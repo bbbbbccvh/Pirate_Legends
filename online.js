@@ -36,7 +36,7 @@ function validState(r,host){
  valid(r.y,-10,150)&&valid(r.face,-1e6,1e6)&&valid(r.boat.a,-1e6,1e6)&&
  ['walk','attack','roll','guard'].every(k=>valid(r[k],0,1.001))&&
  ['swim','air','helm','aboard','active'].every(k=>typeof r[k]==='boolean')&&
- ['tier','sail','coat','hat','hair','skin','combo','leg','weather'].every((k,i)=>Number.isInteger(r[k])&&valid(r[k],0,[2,3,5,2,3,3,5,3,2][i]))&&valid(r.clock,0,24)
+ ['tier','sail','coat','hat','hair','skin','combo','leg','weather'].every((k,i)=>Number.isInteger(r[k])&&valid(r[k],0,[2,3,5,2,3,3,5,3,2][i]))&&valid(r.clock,0,24)&&(r.oceanTime==null||valid(r.oceanTime,0,1e8))
 }
 const utf=new TextEncoder(),decoder=new TextDecoder()
 const hash=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',utf.encode(s)))

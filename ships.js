@@ -46,11 +46,11 @@ class Batch{
   }
  }
  rod(a,b,r,k,n=6,r2=r){this.tube([a,b],[r,r2],k,n)}
- cord(a,b,slack=.09,r=.025,k=rope,wave=0){
+ cord(a,b,slack=.09,r=.025,k=rope,wave=0,haulA=0,haulB=0){
   const path=[];
   for(let j=0;j<7;j++){
    const u=j/6,p=mix(a,b,u);
-   p.y-=slack*sin(u*PI);p.wind=[wave*sin(u*PI),0];path.push(p)
+   p.y-=slack*sin(u*PI);p.wind=[wave*sin(u*PI),-(haulA*(1-u)+haulB*u)];path.push(p)
   }
   this.tube(path,r,k,3,false)
  }
@@ -92,7 +92,7 @@ function painted(p,tile,u,v){
  return p
 }
 function animateWind(mesh,group,wheel){
- const m=mat.clone(), clock={value:0},speed={value:0};
+ const m=mat.clone(), clock={value:0},speed={value:0},reef={value:0};
  const vertex=`
    #include <begin_vertex>
    float gust = sin(seaTime*2.7+position.y*1.35+position.x*1.2);
@@ -102,11 +102,15 @@ function animateWind(mesh,group,wheel){
    } else {
     transformed.z += uv.x*(.118*gust-.41*seaSpeed);
     transformed.x += .048*uv.x*sin(seaTime*2.+position.y);
+    // Negative v stores the distance to the yard for cloth and its running lines.
+    float fold=max(0.,-uv.y)*reefCanvas;
+    transformed.y+=.53*fold;
+    transformed.z+=min(1.,fold)*uv.x*(.27+.11*sin(position.y*5.4));
    }
  `;
  function bend(shader){
-  shader.uniforms.seaTime=clock;shader.uniforms.seaSpeed=speed;
-  shader.vertexShader='uniform float seaTime, seaSpeed;\n'+shader.vertexShader.replace('#include <begin_vertex>',vertex)
+  shader.uniforms.seaTime=clock;shader.uniforms.seaSpeed=speed;shader.uniforms.reefCanvas=reef;
+  shader.vertexShader='uniform float seaTime, seaSpeed, reefCanvas;\n'+shader.vertexShader.replace('#include <begin_vertex>',vertex)
  }
  m.onBeforeCompile=shader=>{
   bend(shader);
@@ -132,11 +136,12 @@ function animateWind(mesh,group,wheel){
  mesh.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide});
  mesh.customDepthMaterial.onBeforeCompile=bend;
  let last=0;
- group.userData.animate=(t,k=0,rudder=0)=>{
+ group.userData.animate=(t,k=0,rudder=0,reefed=false)=>{
   clock.value=t;speed.value=k;
   if(wheel){
    group.children[4].visible=!mesh.visible;
    const f=1-Math.exp(-max(0,min(.1,t-last))*12);
+   reef.value+=(Number(!!reefed)-reef.value)*f*.54;
    wheel.rotation.z+=(-.57*rudder+.017*k*sin(t*1.37)-wheel.rotation.z)*f;last=t
   }
  }
@@ -148,7 +153,7 @@ function canvas(b,top,z,w,h,base,enemy,mark,torn=false){
   const i=u*2-1,curve=sin(PI*y),billow=(1-.36*i*i)*curve;
   const p=v(w*i*(1-.09*y-.055*curve),top-h*y+.31*(1-i*i)*y,
     z-.12-.69*billow+.085*y+.028*sin(u*PI*12)*curve+front);
-  p.wind=[billow+.14*y,0];return painted(p,tile,u,y)
+  p.wind=[billow+.14*y,-h*y];return painted(p,tile,u,y)
  };
  const nx=torn?16:21,ny=torn?7:10;
  for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){
@@ -181,8 +186,8 @@ function mast(a,b,z,top,width,base,enemy,main,extra){
   for(const s of all){
    a.rod(v(s*(w+.13),y,z-.13),v(s*(w+.25),y,z-.13),.102,trim,7);
    b.cord(v(0,y+1.15,z),v(w*s,y,z-.13),.08,.025,rope,.23)
-   b.cord(v(w*s,y,z-.13),v(w*s*.95,y-h,z),.14,.026,rope,.23)
-   b.cord(v(w*.91*s,y-h,z),v(s*1.9,2.1,z+.8),.13,.027,rope,.42)
+   b.cord(v(w*s,y,z-.13),v(w*s*.95,y-h,z),.14,.026,rope,.23,0,h)
+   b.cord(v(w*.91*s,y-h,z),v(s*1.9,2.1,z+.8),.13,.027,rope,.42,h,0)
   }
   canvas(b,y,z,w,h,base,enemy,mark)
  };

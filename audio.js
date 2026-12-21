@@ -255,12 +255,13 @@ export function audio(){
       airTime=t
       const surge=.47+.31*sin(.913*t)+.18*sin(1.37*t),gust=.56+.28*sin(.64*t)+.15*sin(1.71*t)
       const ocean=menu?.85:sea?1.12:.72
-      target(surf,(.311+.683*surge)*ocean*(storm?1.61:1),.124)
+      const rainPower=state.rainPower??(storm?1:0)
+      target(surf,(.311+.683*surge)*ocean*(1+.75*rainPower),.124)
       target(foam,(.037+.121*surge*surge)*ocean,.186)
-      target(wind,(storm?.498:sea?.211:.096)*gust,.268)
-      target(whistle,storm?.251*gust:.018*gust,.349)
+      target(wind,((sea?.211:.096)+.37*rainPower)*gust,.268)
+      target(whistle,(.018+.25*rainPower)*gust,.349)
       windFilter.frequency.setTargetAtTime(217+345*gust,t,.172)
-      target(rain,storm?.054:0,.51)
+      target(rain,.087*rainPower,.51)
       if(t>gull){
         if(!night&&!storm&&!battle)seabird(t+.08)
         if(night&&!sea&&!storm&&!battle){

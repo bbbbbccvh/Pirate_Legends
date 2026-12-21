@@ -1,3 +1,4 @@
+import {oceanHeight} from './weather.js'
 export const isles=[
 ['Möwenstrand',0,0,32,'start',0],
 ['Port Azura',-32,-191,54,'port',0],
@@ -61,9 +62,9 @@ export const arc=[
  ['Was uns gehört','Kehre zu Mira zurück. Entscheide über die Krone.'],
  ['Die vergessenen Meere','Entdecke alle Inseln, Schätze und Aussichtstürme.']
 ]
-export const base=()=>({version:3,x:0,z:-21,angle:0,boat:{x:10,z:-39,a:-.22,hp:130},aboard:false,hp:100,gold:20,xp:0,fruit:3,wood:4,pearls:0,chapter:0,loot:[],won:[],kills:[],crew:[],skill:[0,0,0],tier:0,sail:0,coat:0,skin:0,hair:0,hat:0,sword:0,gun:0,hull:0,sunk:0,boarded:0,visit:[0],clock:8.45,weather:0,weatherTime:140,mark:null,job:0,delivery:0,chart:0})
+export const base=()=>({version:3,x:0,z:-21,angle:0,boat:{x:10,z:-39,a:-.22,hp:130},aboard:false,hp:100,gold:20,xp:0,fruit:3,wood:4,pearls:0,chapter:0,loot:[],won:[],kills:[],crew:[],skill:[0,0,0],tier:0,sail:0,coat:0,skin:0,hair:0,hat:0,sword:0,gun:0,hull:0,sunk:0,boarded:0,visit:[0],clock:8.45,weather:0,oceanTime:0,mark:null,job:0,delivery:0,chart:0})
 export const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z), az=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z), wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),clamp=(n,a=0,b=1)=>Math.max(a,Math.min(n,b)),lerp=(a,b,t)=>a+(b-a)*t,smooth=(a,b,v)=>{let x=clamp((v-a)/(b-a));return x*x*(3-2*x)}
 export function nearest(list,p,filter=()=>true){
  let d=1e9,b;for(let a of list)if(filter(a)&&dist(p,a)<d){b=a;d=dist(p,a)}return b
 }
-export const tide=(x,z,t)=>.115*Math.sin(x*.49+z*.22+t*1.52)+.088*Math.sin(z*.73-t*1.19)+.047*Math.sin(x*.94+z*.41-t*1.97)
+export const tide=(x,z,t)=>oceanHeight(x,z,t,isles)

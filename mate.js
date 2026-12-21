@@ -2,6 +2,7 @@ import {listAngle} from './carpentry.js'
 import * as T from 'three'
 import {pirate} from './characters.js'
 import {ship} from './ships.js'
+import {floatHull} from './weather.js'
 import {clamp,dist,isles,lerp,nearest,smooth,tide,wrap} from './world.js'
 import {deckHeight} from './collision.js'
 import {footing} from './footwork.js'
@@ -113,14 +114,12 @@ export function createMate(scene){
    const bearing=angle(a.boat.a,b.boat.a,xz)
    const speed=active?clamp(dist(a.boat,b.boat)/(gap*17))*fade:0
    const rudder=active?clamp(wrap(b.boat.a-a.boat.a)/gap,-1,1)*fade:0
-   const u=t*1.14+x*.083+z*.095,w=t*1.57+z*.153-x*.071
-   boat.position.set(x,.079*sin(u)+.05*cos(w),z)
-   boat.rotation.set(.018*sin(u+.5)+.01*cos(w*1.11),-bearing,.028*cos(u)+.014*sin(w)-.065*rudder*speed,'YXZ')
+   floatHull(boat,x,z,bearing,scale,-.065*rudder*speed,t,isles)
    boat.position.y-=r.dock.flood*.004
    boat.rotation.z+=listAngle(r.dock)
    hull.userData.condition(r.dock.open,r.dock.patched,r.dock,t)
    hull.children[1].visible=!deckView&&(!frame.aboard||frame.helm)
-   hull.userData.animate(t,speed,rudder)
+   hull.userData.animate(t,speed,rudder,frame.reefed===true)
   }
   if(frame.ride&&ownDeck){
    const u=a.ride||frame.ride,v=b.ride||frame.ride,base=1+frame.ride.tier*.1

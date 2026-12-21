@@ -93,6 +93,9 @@ kbd{font:700 .88em alegreya-sans;display:inline-block;padding:.1em .45em .08em;m
 #marker b,#poi b{display:block;margin:auto;color:var(--gold);font-size:1.5em}
 #marker small,#poi small{color:white;background:#031921ad;padding:.1em .45em}
 #boss,#toast,#action,#line{left:50%;transform:translateX(-50%);text-align:center}
+#weatherFlag{position:absolute;top:calc(3.1vh + 2.45em);left:50%;transform:translateX(-50%);font:700 .88em var(--reading);letter-spacing:.045em;white-space:nowrap;color:#ecfcff;background:linear-gradient(90deg,transparent,#081f30e0 14% 86%,transparent);padding:.23em 2.45em .33em;text-shadow:0 1px 3px #001825}
+#weatherFlag b{color:#ffd681;margin-right:.55em}#weatherFlag:empty{display:none}
+#weatherFlag:not(:empty)+#boss{top:max(12vh,calc(3.1vh + 4em))}
 #boss{top:11.5vh;font:700 1rem var(--head);text-shadow:0 1px 4px #000}
 #boss .bar{margin:.45em auto;width:17em;height:.55em}
 #toast{top:24%;font:700 1.07rem var(--head);color:var(--gold);text-shadow:0 1px 4px #071921}
