@@ -59,7 +59,7 @@ export function oceanHeight(x,z,clock,isles){
 }
 // Same Fourier components as oceanHeight. Sampled at bow, stern and both rails.
 export const waveGLSL=`
- uniform vec3 places[32];
+ uniform vec3 places[33];
  float squall(vec2 p){
   float g=0.;
   for(int i=0;i<3;i++){
@@ -75,7 +75,7 @@ export const waveGLSL=`
   float g=squall(p);
   if(g<=0.)return smallWaves;
   float d=length(p-vec2(3300.,0.))-1600.;
-  for(int i=0;i<32;i++)d=min(d,length(p-places[i].xy)-places[i].z);
+  for(int i=0;i<33;i++)d=min(d,length(p-places[i].xy)-places[i].z);
   g*=smoothstep(5.,52.,d);
   float u=x*.067+z*.047-t*.89;
   return smallWaves+g*(2.45*sin(u)-.32*cos(2.*u)+1.16*sin(x*.112-z*.022-t*1.16)+.56*sin(x*.041+z*.154-t*1.34));

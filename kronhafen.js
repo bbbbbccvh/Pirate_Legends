@@ -7,6 +7,9 @@ import {dist,nearest} from './world.js'
 import {chest} from './islands.js'
 import {pirate} from './characters.js'
 import {missions} from './missions.js'
+import {people,principals} from './townfolk.js'
+import {residents} from './residents.js'
+import {streetTalk} from './street.js'
 
 export const districts=[
  ['Freihafen',0,1350],['Gewürzmarkt',-480,850],['Eisenviertel',520,830],['Schmugglerbucht',-1030,270],
@@ -47,7 +50,9 @@ export function territory(api){
  const jobs=missions({...api,guard,R,districts,depots,arena,free})
  const group=new T.Group();scene.add(group)
  const items=[],actors=[]
- let loaded=false
+ let loaded=false,crowd
+ function ask(w){api.keepTalk(streetTalk({...api,R,jobs,districts},w))}
+ function chat(i){ask({p:principals[i],model:actors[i]})}
  function init(){
   if(loaded)return
   loadLand(scene);loaded=true
@@ -63,6 +68,7 @@ export function territory(api){
    group.add(m);items.push(m)
   }
   jobs.init(group)
+  crowd=residents({...api,R,group,people,free,districts,localColliders,mainland})
  }
  function update(t,dt){
   if(east(S)||S.x>1160)init()
@@ -87,6 +93,7 @@ export function territory(api){
    R.visited.push(a.i);reward(10,25,a.name+' entdeckt');play('discovery')
   }
   jobs.update(t,dt)
+  crowd.update(t,dt)
  }
  function chart(){
   init()
@@ -102,8 +109,11 @@ export function territory(api){
  function use(){
   const target=jobs.use()
   if(target)return target
+  const w=crowd?.nearest()
   const p=nearest(districts,S)
-  if(p.i!==8&&dist(S,p)<5)return {label:p.name+' · Aufträge ansehen',run:chart}
+  if(w&&dist(S,w)<dist(S,p))return {label:'Mit '+w.p.name+' sprechen',run:()=>ask(w)}
+  if(p.i!==8&&dist(S,p)<5)return {label:'Mit '+principals[p.i].name+' sprechen · J Aufträge',run:()=>chat(p.i)}
+  if(w)return {label:'Mit '+w.p.name+' sprechen',run:()=>ask(w)}
  }
  function pack(){
   const poses=[]
@@ -118,10 +128,10 @@ export function territory(api){
   jobs.merge(w)
  }
  function dispose(){
-  guard.dispose();group.removeFromParent()
+  crowd?.dispose();guard.dispose();group.removeFromParent()
   for(const m of actors)m.userData.dispose()
   jobs.dispose()
   if(mainland.env)mainland.env.group.visible=false
  }
- return {init,update,use,chart,pack,receive,dispose,guard,jobs}
+ return {init,update,use,chart,pack,receive,dispose,guard,jobs,chat,get crowd(){return crowd}}
 }

@@ -77,7 +77,9 @@ export function online(read,changed,complete,receive){
      if(connected&&performance.now()-last>25000)return lost()
      if(host&&!other)return
      if(performance.now()<next)return
-     const state=read(),target=isles[route[leg]]
+     const state=read()
+     if(host&&state.world.leg>leg)leg=state.world.leg
+     const target=isles[route[leg]]
      if(host&&target&&state.active&&remote?.active&&dist(state,target)<target.r+20&&dist(remote,target)<target.r+20)advance(leg+1)
      state.leg=leg
      next=performance.now()+(state.active||state.say||connected&&host?66:340)
@@ -99,7 +101,7 @@ export function online(read,changed,complete,receive){
      last=performance.now();other=m.from;incoming=m.seq;remote=m.state
      if(!connected){clearTimeout(timer);connected=true;status='Verbunden';changed(true)}
      receive(remote)
-     if(!host&&remote.leg===leg+1)advance(remote.leg)
+     if(!host&&remote.leg>leg)advance(remote.leg)
     })
     p.subscribe(dest,{qos:0},(err,granted)=>{
      if(peer!==p)return

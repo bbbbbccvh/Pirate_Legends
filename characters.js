@@ -149,7 +149,7 @@ skins=[0xd28a5a,0xf3b982,0x8b4935,0x603627],hairs=[0x3c2125,0x8f3c23,0xe4ad55,0x
 presets=[[0,0,0,0],[2,1,2,1],[1,2,1,3],[5,1,3,0],[3,0,1,2],[4,1,0,1],[1,2,2,0]]
 const gold=0xffc64a,brass=0xcd7b31,paper=0xffedc4,black=0x1e1928,dark=0x38212a,leather=0x6a362b,copper=0xa2522d,pearl=0xfffbdf
 const variants=(id)=>id===0?0:1+(id-1)%6
-export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}={}){
+export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0,sandboxHat=false}={}){
   const id=variants(variant),[a,b,c,d]=presets[id]
   if(id!==0){ornament=beard=undefined;hairStyle=0}
   coat=coat??a; hat=hat??b; skin=skin??c; hair=hair??d
@@ -540,11 +540,12 @@ export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}
   stripe(head,rib,.293,.221,.226,.018,.006)
   gem(head,scarf,-.141,.272,.183,.072,.062,.064)
   if(hat===1)star(head,.008,.327,-.216,.06,gold)
-  const plume=joint(head,-.222,.408,.051)
+  const crown=sandboxHat?joint(head):head
+  const plume=joint(crown,-.222,.408,.051)
   if(hat!==1){
     const brim=hat===2?shade:0x272235
-    loft(head,brim,[[.306,.228,.226,.01],[.395,.235,.234,.014],[.496,.224,.217,.024],[.523,.174,.18,.024],[.538,0]],18)
-    stripe(head,scarf,.362,.241,.237,.013,.014)
+    loft(crown,brim,[[.306,.228,.226,.01],[.395,.235,.234,.014],[.496,.224,.217,.024],[.523,.174,.18,.024],[.538,0]],18)
+    stripe(crown,scarf,.362,.241,.237,.013,.014)
     // Swept turned-up felt with an embroidered hem.
     const hatShape=(u,v)=>{
       const a=u*TAU,f=cos(a),l=sin(a)
@@ -552,30 +553,30 @@ export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}
       const peak=Math.pow(max(0,-f),8),corner=Math.pow(abs(l),5)
       return [l*(.217+.167*v+.069*v*corner),.322+v*(.048+.159*peak+.135*corner+.107*max(0,f))+.029*l, .006+f*(.226+.131*v-.058*v*v-.039*v*peak)+.078*corner*v,.91+.19*v]
     }
-    grid(head,brim,40,5,hatShape,true)
+    grid(crown,brim,40,5,hatShape,true)
     for(const [offset,color,r] of [[1,gold,.014],[.823,brass,.005]]){
       const seam=[]
       for(let k=0;k<=40;k++)seam.push(hatShape(k/40,offset).slice(0,3))
-      pipe(head,color,r,seam,5)
+      pipe(crown,color,r,seam,5)
     }
     const front=hat===2?-.274:-.259
     for(const s of [-1,1]){
       const r=hat===2?.33:.31
       const verts=Array.from({length:6},(_,i)=>{let k=i*.027+.128;let [x,y,z]=hatShape(s*k,.64);return [x*1.02,y+.006*sin(i*PI*.4),z*1.045]})
-      pipe(head,brass,.005,verts,4)
+      pipe(crown,brass,.005,verts,4)
       for(let j=0;j<4;j++){
         let [x,y,z]=hatShape(s*(.055+j*.048),.652)
-        gem(head,gold,x*1.018,y,z*1.036,.01,.012,.01,4)
+        gem(crown,gold,x*1.018,y,z*1.036,.01,.012,.01,4)
       }
     }
     // Compass pin. Rear cockade remains visible in third person.
-    gem(head,brass,0,.423,front,.07,.07,.023,10)
-    star(head,0,.426,front-.027,.088,pearl)
-    gem(head,0x33cbd1,0,.425,front-.039,.026,.026,.014,7)
-    gem(head,brass,0,.389,.286,.054,.052,.017,8)
-    star(head,0,.39,.295,.065,gold)
-    gem(head,0x33cbd1,0,.39,.31,.017,.017,.013,8)
-    gem(head,scarf,-.289,.424,.093,.055,.05,.054)
+    gem(crown,brass,0,.423,front,.07,.07,.023,10)
+    star(crown,0,.426,front-.027,.088,pearl)
+    gem(crown,0x33cbd1,0,.425,front-.039,.026,.026,.014,7)
+    gem(crown,brass,0,.389,.286,.054,.052,.017,8)
+    star(crown,0,.39,.295,.065,gold)
+    gem(crown,0x33cbd1,0,.39,.31,.017,.017,.013,8)
+    gem(crown,scarf,-.289,.424,.093,.055,.05,.054)
     // A cut vane with a curved quill, high contrast against sea and sky.
     const feather=(u,v)=>{
       const x=-.044-.258*v,y=.022+.201*sin(v*1.91),z=.038+.21*v
@@ -957,6 +958,7 @@ export function pirate({variant=0,coat,hat,skin,hair,beard,ornament,hairStyle=0}
   }
   animate()
   first=true
+  if(sandboxHat)hero.capGear={crown,sword,arms,root,spine}
   hero.userData.animate=animate
   hero.userData.dispose=()=>hero.traverse(o=>{if(o.geometry)o.geometry.dispose()})
   return hero

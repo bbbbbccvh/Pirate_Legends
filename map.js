@@ -211,7 +211,7 @@ export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
  }
  // Regional washes leave a halo of colour instead of obscuring names and pins.
  const paint=['#46773b','#477ba4','#cc4724','#017f65','#c67a13']
- const biome=i=>i<16?0:1+Math.floor((i-16)/4)
+ const biome=i=>i<16||i===32?0:1+Math.floor((i-16)/4)
  for(let i=16;i<32;i++){
   const o=isles[i],x=X(o.x),y=Y(o.z),r=142*scale+61
   if(!inside(x,y,r))continue
@@ -248,7 +248,7 @@ export function drawMap(canvas,state,goal,enemies=[],view={x:0,z:0,zoom:1}){
   path('M1 -53Q9 -57 27 -47L18 -45L23 -37L1 -41Z',k,ink,2)
  };
  for(const o of isles){
-  const k=hues[o.f],r=o.r,visited=state.visit.includes(o.i),port=o.kind==='port';
+  const k=hues[o.f],r=o.r,visited=state.visit.includes(o.visitId),port=o.kind==='port'||o.kind==='haven';
   const x=X(o.x),y=Y(o.z),b=biome(o.i),ratio=zoom*U/scale
   if(!inside(x,y,max(105,r*ratio*scale)))continue
   reserve(x,y,r*U*zoom+3,max(r*V*zoom+5,port?46*scale:24*scale))

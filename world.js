@@ -31,8 +31,9 @@ export const isles=[
 ['Goldrücken',958,529,63,'wild',2],
 ['Windaltar',838,80,68,'temple',2],
 ['Rotsand',950,-401,60,'port',2],
-['Scherbenkap',746,-851,53,'wild',2]
-].map(([name,x,z,r,kind,f],i)=>({name,x,z,r,kind,f,seed:117+i*139,i}))
+['Scherbenkap',746,-851,53,'wild',2],
+['Freiwind',649,206,77,'haven',0]
+].map(([name,x,z,r,kind,f],i)=>({name,x,z,r,kind,f,seed:117+i*139,i,visitId:kind==='haven'?33:i}))
 export const fortIds=[9,12,17,21,24,28,31]
 export const factions=['Freie Küste','Dornbund','Rote Flotte']
 export const beasts=[{x:-144,z:-435,name:'Orvo, der Tiefenkönig',hp:360},{x:284,z:402,name:'Syrra, die Jadewyrmin',hp:540}]

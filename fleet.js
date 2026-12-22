@@ -1,4 +1,5 @@
 import {dist,wrap} from './world.js'
+import {validVoyage,resumedVoyage} from './expedition.js'
 
 // One fleet per room. Only the host moves patrols, rolls ambushes and
 // resolves cannon impacts. Each snapshot contains the entire active roster.
@@ -11,7 +12,9 @@ const ids=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every(n=>int(n))
 export function validSea(w,host){
  if(!w||!int(w.story,31)||!int(w.board)||!ids(w.kills,32)||!ids(w.loot,32)||!ids(w.taken,256)||
     !ids(w.posts,7)||!w.posts.every(n=>n<=4)||!ids(w.picked,32))return false
+ if(w.voyage!=null&&!validVoyage(w.voyage))return false
  if(host)return rows(w.prizes,48,([id,left,mask,sunk])=>int(id)&&int(left,2)&&int(mask,3)&&int(sunk,1))
+ if(w.stock!=null&&!rows(w.stock,96,([id,x,z,kind])=>int(id)&&pos(x)&&pos(z)&&int(kind,3)))return false
  return rows(w.ships,48,([id,i,x,z,a,hp,flags,left,mask,open])=>
    int(id)&&Number.isInteger(i)&&i>=-2&&i<=20&&pos(x)&&pos(z)&&pos(a)&&int(hp,600)&&int(open,63)&&int(flags,3)&&int(left,3)&&int(mask,3))&&
    rows(w.wrecks,16,([id,x,z,a,scuttled])=>int(id)&&pos(x)&&pos(z)&&pos(a)&&int(scuttled,1))&&
@@ -19,13 +22,22 @@ export function validSea(w,host){
    rows(w.boxes,6,([id,x,z])=>int(id)&&pos(x)&&pos(z))
 }
 export function sharedSea({S,enemies,spawnRaider,foes,forts,defeatGuard,crates,seabed,spawnCrate,sink,leaveDeck,play,toast,incoming,hold}){
- let serial=0,shot=0,heard=0
+ let serial=S.seaSerial||0,shot=0,heard=0,first=true,joined=false
  const wrecks=[],fire=[],prizes=new Map(),picked=new Set()
- const identify=e=>e.uid??=++serial
+ const identify=e=>{
+  e.uid??=++serial
+  S.seaSerial=serial=Math.max(serial,e.uid)
+  return e.uid
+ }
  enemies.forEach(identify)
+ const resumed=resumedVoyage(S)
+ // Old debris and pending wrecks need IDs even when the game was closed
+ // between the sinking animation and the first barrel surfacing.
+ const stock=resumed?S.cargo.slice(-96).map(p=>[p.uid??=++serial*8,round(p.x),round(p.z),p.kind]):[]
+ S.seaSerial=serial
  const byId=id=>enemies.find(e=>e.uid===id)
  function pack(host,board,story){
-  const world={story,board:board?.uid||0,kills:S.kills,loot:S.loot,posts:forts.forts.map(f=>f.state.stage),
+  const world={story,voyage:S.voyage,board:board?.uid||0,kills:S.kills,loot:S.loot,posts:forts.forts.map(f=>f.state.stage),
    taken:seabed.taken(),picked:[...picked].slice(-32)}
   if(!host){
    if(board)prize(board)
@@ -35,7 +47,7 @@ export function sharedSea({S,enemies,spawnRaider,foes,forts,defeatGuard,crates,s
   world.ships=enemies.map(e=>[identify(e),e.boss?-1-e.type:e.i,round(e.x),round(e.z),+wrap(e.a).toFixed(4),
    Math.ceil(e.hp),(e.disabled?1:0)|(e.cleared?2:0),e.left??3,e.lootMask||0,e.open||0])
   world.boxes=crates.map(c=>[identify(c),round(c.x),round(c.z)])
-  return {...world,wrecks,fire}
+  return {...world,wrecks,fire,resumed,stock:resumed&&!joined?stock:undefined,leg:S.routeLeg||0}
  }
  function prize(e,scuttled=false){
   if(e.left!=null)prizes.set(e.uid,[e.uid,e.left,e.lootMask||0,+scuttled])
@@ -63,8 +75,40 @@ export function sharedSea({S,enemies,spawnRaider,foes,forts,defeatGuard,crates,s
   }
   e.lootMask=(e.lootMask||0)|mask
  }
+ function restoreFleet(w){
+  // The guest starts with the default patrol while waiting for the host.
+  // Rebind existing models by class, never by the old local array index.
+  // A missing ship was sunk in an earlier session and earns no new bounty.
+  const spare=enemies.splice(0)
+  for(const [id,i,x,z,a,hp,flags,left,mask,open] of w.ships){
+   const index=spare.findIndex(e=>i<0?e.boss&&e.type===-1-i:!e.boss&&e.i===i)
+   let e
+   if(index>=0){e=spare.splice(index,1)[0];enemies.push(e)}
+   else if(i>=0)e=spawnRaider(x,z,i)
+   else continue
+   Object.assign(e,{uid:id,x,z,a,hp,open,disabled:!!(flags&1),cleared:!!(flags&2),lootMask:mask})
+   if(left!==3)e.left=left
+   if(!e.boss)seabed.restore(e)
+  }
+  for(const e of spare){
+   if(e.boss&&!S.won.includes(e.type))S.won.push(e.type)
+   e.model.removeFromParent()
+  }
+  for(const [id,x,z,kind] of w.stock||[])seabed.scatter(x,z,kind).uid=id
+  // Restore fort flags and guardians without replaying capture rewards.
+  const {gold,xp}=S
+  forts.merge(w.posts)
+  S.gold=gold;S.xp=xp
+  for(const f of [...foes])if(!f.fort&&!f.realm&&w.kills.includes(f.i)){
+   f.model.removeFromParent();foes.splice(foes.indexOf(f),1)
+  }
+  S.kills=[...w.kills]
+ }
  function receive(r,host,challenge){
   const w=r.world
+  if(host&&w.voyage===S.voyage)joined=true
+  if(!host&&first&&w.resumed)restoreFleet(w)
+  first=false
   for(const id of w.loot)if(!S.loot.includes(id))S.loot.push(id)
   for(const f of [...foes])if(!f.fort&&w.kills.includes(f.i))defeatGuard(f)
   forts.merge(w.posts)

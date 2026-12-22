@@ -232,6 +232,8 @@ class Batch{
   for(let i=0;i<a.length;i++){let j=(i+1)%a.length;this.quad(a[i],b[i],b[j],a[j],c,d,d,c)}
  }
 }
+// Use the same packed geometry and brush shader for the buildable settlement.
+export {Batch as IslandBatch}
 function local(x,y,z,r){let u=cos(r),v=sin(r);return (a,b,c,fl=0)=>fl?[x+a*u+c*v,y+b,z-a*v+c*u,fl]:[x+a*u+c*v,y+b,z-a*v+c*u]}
 function ring(x,y,z,rx,rz,n,rot=0){
  let pts=[];for(let i=0;i<n;i++){let a=rot+i*tau/n;pts.push([x+cos(a)*rx,y,z+sin(a)*rz])}return pts;
@@ -263,7 +265,7 @@ export function chest(){
 export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
  const group=new T.Group,colliders=[],lamps=[],random=rng(seed),detailSeed=rng(seed+3434),rand=(min,max)=>min+(max-min)*detailSeed();
  const range=(a,b)=>a+(b-a)*random(),pick=arr=>arr[Math.floor(arr.length*random())];
- const start=kind==='start',port=kind==='port',cave=kind==='cave',temple=kind==='temple';
+ const start=kind==='start',port=kind==='port',cave=kind==='cave',temple=kind==='temple',haven=kind==='haven';
  const frost=i>=16&&i<=19,ember=i>=20&&i<=23,delta=i>=24&&i<=27,mesa=i>=28&&i<=31;
  const region=frost?1:ember?2:delta?3:mesa?4:0;
  const ground=new Batch(region?10+region:6),land=new Batch,fine=new Batch,lit=new Batch;
@@ -284,17 +286,24 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
   const path= smooth(3,8,s);
   const undulate=sin(.4*x+z*.13)*cos(.46*z-x*.19)*.17+.12*sin(x*.93+z*.55);
   const beach=margin<0 ? Math.max(-4,margin*.43) : (1-Math.exp(-margin*.16)) * 1.53;
+  if(haven){
+   // A continuous foundation for arbitrary building positions. A low ridge
+   // rolls down to the shore without a step at the edge of the plateau.
+   const shelf=2.61+.139*sin(x*.085+z*.035)*cos(z*.083)+.042*sin(.18*z-.06*x);
+   const hills=(hill*.94+undulate)*smooth(49,58,Math.hypot(x,z))*smooth(.99,.78,d);
+   return shelf+(beach-shelf)*smooth(50,Math.max(58,radius(x,z)-6),Math.hypot(x,z))+hills
+  }
   const level=beach+smooth(.84,.46,d)*(port?.55:1)+hill+(undulate*path+.06*cos(z*.4))*smooth(1,.8,d)
   const pad=fortified?1-smooth(0,5,Math.max(s-9.6,Math.abs(z-fortZ)-6.65)):0
   return level+(2.39-level)*pad
  }
  function collide(x,z,rad,h){colliders.push({x,z,r:rad,h})}
  // The render mesh and walk surface use identical piecewise linear interpolation.
- const n=port?84:66,L=r*1.21,dx=2*L/n;
+ const n=haven?116:port?84:66,L=r*1.21,dx=2*L/n;
 
  // A contact map painted into the sand. The falloff is broader for bushes
  // and crevices than for shells, pots and the feet of the jetty.
- const extent=2*L,px=start?640:port?448:320,mapData=new Uint8Array(px*px*4),k=px/extent;
+ const extent=2*L,px=start||haven?640:port?448:320,mapData=new Uint8Array(px*px*4),k=px/extent;
  const fillGround=(x,z,rx,rz,amount,channel=0)=>{
    const u=(x+L)*k-.5,v=(z+L)*k-.5;
    rx=Math.max(.92,rx*k);rz=Math.max(.92,rz*k);
@@ -311,7 +320,7 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
  const vertices=[],colors=[];
  for(let i=0;i<=n;i++)for(let j=0;j<=n;j++){
   const x=i*dx-L,z=j*dx-L,y=terrain(x,z),d=Math.hypot(x,z)/radius(x,z);
-  const p=Math.abs(x+.55*sin(.3*z));
+  const p=haven?Math.min(Math.abs(x+.72*sin(.23*z))+Math.max(0,27-z),Math.hypot(x,z-30)-3.5):Math.abs(x+.55*sin(.3*z));
   const mask=.756-d+sin(x*1.04+z*.7)*.043+sin(.22*x-.44*z)*.067;
   const grass=smooth(-.035,.035,mask)*smooth(1.65,3.8,p)*(port?.65:1);
   const sand=mix(0xb17a52,lightStone,smooth(-.1,.55,y));
@@ -333,7 +342,7 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
   return u+v<=1?a+(b-a)*v+(d-a)*u:c+(b-c)*(1-u)+(d-c)*(1-v);
  }
  let tower=null;
- const used=(x,z,rr=0)=>fortified&&Math.abs(x)<10+rr&&Math.abs(z-fortZ)<7+rr||colliders.some(p=>(x-p.x)**2+(z-p.z)**2<(rr+p.r)**2)||
+ const used=(x,z,rr=0)=>haven&&Math.hypot(x,z)<50+rr||fortified&&Math.abs(x)<10+rr&&Math.abs(z-fortZ)<7+rr||colliders.some(p=>(x-p.x)**2+(z-p.z)**2<(rr+p.r)**2)||
   (tower && Math.abs(x-tower.x)<3.15+1.3*rr && z>tower.z-5.8-rr && z<tower.z+5.4+rr);
  // Broken basalt and sun-bleached limestone. Rings taper and shift independently.
  const basalt=strata|| (volcanic?[0x544557,0x443d52,0x534560]:jade?[0x697f6c,0x538077,0x82a088]:[0x675870,0x806573,0x666478,0x796a77,0x8e7478]),sandstone=frost?[0x7bb5c7,0xaedfd9,0x7caff1]:strata||[0xb88163,0xac7664,0xa26d5b,0xc08d6b];
@@ -1357,6 +1366,35 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
  }
  // Crags break the silhouette above the beach. Keep a continuous sandy aisle.
  const side=pick([-1,1]);
+ if(haven){
+   // A pair of leaning palms frames the south approach. The natural arch
+   // above the north beach is also a landmark when sailing back home.
+   for(const s of [-1,1]){
+     palm(6*s,54,10.1+s,-s*2.35,.67);
+     palm(10.3*s,56.9,6.94,1.04*s,1.45);
+     for(let j=0;j<12;j++){
+       const x=s*range(4.5,12),z=range(51.5,60);
+       bush(x,height(x,z)-.09,z,range(.41,1.46),j%3===0)
+     }
+     for(let j=0;j<5;j++){
+       const x=s*(10.3+j*2.39),z=-59-j*.65,h=18-j*2.94;
+       rock(land,x,height(x,z)-1,z,4.7,h,4.8,basalt[j],true);
+       collide(x,z,4.21,h)
+     }
+   }
+   let previous;
+   land.style=3;
+   for(let j=0;j<=16;j++){
+     const a=j*pi/16,x=12*cos(a),y=13+7*sin(a),d=2.56+.51*cos(a*6);
+     const section=[[x,y-1.6,-59-d],[x,y+1.85,-59-d*.89],[x,y+1.85,-59+d],[x,y-1.6,-59+d*.86]];
+     if(previous)for(let k=0;k<4;k++){
+       const b=(k+1)%4;
+       land.quad(previous[k],previous[b],section[b],section[k],k===1?0x87b531:k===3?0x4a3f51:basalt[j%4])
+     }
+     previous=section
+   }
+   land.style=0
+ }
  if(start){
    palm(-5.3,-20.4,6.6,1.65,-.86);palm(5.74,-21.6,6.51,-.82,-1.57);
    palm(7.7,-23.7,4.84,1.67,-1.84);palm(-8.96,-18.54,4.32,-2.14,-.91);
@@ -1385,8 +1423,8 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
    collide(u,v,w*.85,h*.47)
   }
  }
- for(let i=0,j=0;i<120&&j<(port?12:19);i++){
-   const a=range(0,tau),d=range(.33,.86)*r,x=cos(a)*d,z=sin(a)*d;
+ for(let i=0,j=0;i<(haven?220:120)&&j<(haven?34:port?12:19);i++){
+   const a=range(0,tau),d=range(haven?.69:.33,.86)*r,x=cos(a)*d,z=sin(a)*d;
    if(Math.abs(x)<4.87||used(x,z,2.84)||(start&&(z<-15||(x<0&&z<-8))))continue;
    palm(x,z,range(4.57,8.42),range(-2.87,2.87),range(-2.4,2.4));j++;
  }
@@ -1398,13 +1436,14 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
   if(h>.77)collide(x,z,s*.79,h*.76)
  }
  for(let i=0;i<(port?100:197);i++){
-  let a=range(0,tau),d=range(.15,.83)*r,x=cos(a)*d,z=sin(a)*d;
+  let a=range(0,tau),d=range(haven?.66:.15,.83)*r,x=cos(a)*d,z=sin(a)*d;
   if(Math.abs(x)<3.07||used(x,z,.13)||(start&&z<-19))continue;
   bush(x,height(x,z)-.058,z,range(.49,1.47),random()<.32);
  }
  for(let j=0;j<650;j++){
   const a=range(0,tau),d=range(.22,.91)*r,x=cos(a)*d,z=sin(a)*d;
   if(Math.abs(x)<2.57||d>r*.764||(start&&z<-20))continue;
+  if(haven&&d<48)continue;
   let y=height(x,z);
   for(let k=0;k<6;k++){
    let b=x+range(-.38,.38),v=z+range(-.37,.37),h=range(.12,.49),c=pick(region?caps:[0xadd64a,0xe3da4f,0x90b731]);
@@ -1504,7 +1543,7 @@ export function island({seed=1,r=32,kind='wild',f=0,i=0}={}){
  for(const c of colliders){
    fillGround(c.x,c.z,c.r*1.29+.88,c.r*1.29+.8,.65);
  }
- if(!port){
+ if(!port&&!haven){
    const x=start?1:0,z=start?-26:0;
    fillGround(x,z,1.48,1.06,.54);fillGround(x,z,.98,.69,.76)
  }
