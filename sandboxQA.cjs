@@ -9,21 +9,15 @@ const {pathToFileURL}=require('node:url')
  p.on('pageerror',e=>{errors.push(e.message);console.error(e.message.slice(0,200))})
  p.on('console',m=>{if(/Shader Error|VALIDATE_STATUS/.test(m.text()))errors.push(m.text().slice(-230))})
  try{
- const arg=process.argv[2]||'game.local.html',privateMode=process.argv.includes('--local')
+ const arg=process.argv[2]||'test.html',privateMode=process.argv.includes('--local')
  await p.goto(pathToFileURL(arg).href)
  const click=name=>p.click('[data-sky='+name+']')
  const snap=async n=>{await p.waitForTimeout(360);if(process.argv.includes('--pics'))await p.screenshot({path:'proof-'+n+'.jpg',quality:94})}
  const old=await p.evaluate(()=>localStorage.getItem('pirate-legends-v3'))
  if(!privateMode){await snap('title');await p.click('[data-a=sandbox]')}
  await p.waitForSelector('[data-sky=start]:enabled')
- if(!privateMode){
-  await snap('picker')
-  if(process.env.PERSONAL_SKIN){
-   await p.setInputFiles('#skyZip',process.env.PERSONAL_SKIN)
-   await p.waitForSelector('[data-sky=switch]')
-  }
- }
- if(privateMode||process.env.PERSONAL_SKIN){
+ assert.equal(await p.locator('#skyZip').count(),0)
+ {
   assert.match(await p.innerText('.skyOutfit b'),/Mario/)
   await snap('mario')
   await click('switch');assert.match(await p.innerText('.skyOutfit b'),/Sturmfeder/)
@@ -31,6 +25,12 @@ const {pathToFileURL}=require('node:url')
  }
  await click('start')
  await snap('world')
+ await p.keyboard.press('m')
+ await click('jump9')
+ await p.waitForTimeout(330)
+ await snap('beach')
+ await p.keyboard.press('m');await click('home')
+ await p.waitForTimeout(250)
  await p.keyboard.down('f')
  await p.waitForTimeout(150)
  await p.keyboard.press('Space');await p.keyboard.down('w')
@@ -44,7 +44,14 @@ const {pathToFileURL}=require('node:url')
   await click('pack'+i);await click('start')
   await snap('view'+i);await p.keyboard.press('Escape');await click('menu')
  }
+ await click('free')
+ await p.waitForSelector('.skyMeter')
+ assert.match(await p.innerText('.skyMeter'),/Freies Spiel/)
+ await click('travel');await click('jump4')
+ await p.waitForFunction(()=>document.querySelector('.skyMission')?.textContent.includes('Domplatz'))
+ await p.keyboard.press('Escape')
  await click('exit')
+ await p.evaluate(()=>window.dispatchEvent(new Event('pagehide')))
  await p.waitForSelector('#title:visible')
  assert.equal(await p.evaluate(()=>localStorage.getItem('pirate-legends-v3')),old)
  assert.deepEqual(errors,[])

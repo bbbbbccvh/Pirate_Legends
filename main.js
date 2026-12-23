@@ -411,7 +411,7 @@ function fish(){
  }})
 }
 function save(){
- if(!S||!ready||mode==='intro'||mode==='loading')return
+ if(sandbox||!S||!ready||mode==='intro'||mode==='loading')return
  S.atop=!S.aboard&&watch.some(w=>onPlatform(w,S)&&grounded>=w.top-.1)
  S.unsalvaged=seabed?.pending()||[]
  S.patrol=enemies.map(({uid,i,hp,x,z,a,home,open,boss,type,cleared,disabled,defeated,lootMask,left,flag,sealTaken,maxhp,name})=>({uid,i,hp,x,z,a,home,open,boss,type,cleared,disabled,defeated,lootMask,left,flag,sealTaken,maxhp,name}))
@@ -468,6 +468,47 @@ for(let i=0;i<41;i++){
 }
 menuTitle()
 const frame=()=>new Promise(r=>requestAnimationFrame(r))
+// The modpacks reuse the adventure renderer, ocean, terrain and actors.
+async function enterSandbox(){
+ sandbox={loading:true}
+ $('title').hidden=true
+ function leave(){
+  if(hero)hero.visible=true
+  if(cam){cam.fov=56;cam.updateProjectionMatrix()}
+  ready=false;inGame=false;mode='menu';sandbox=null
+  $('load').hidden=$('hud').hidden=$('film').hidden=true
+  $('title').hidden=false;menuTitle()
+ }
+ try{
+  const fresh=base()
+  Object.assign(fresh,{x:3300,z:1368,clock:10.35,aboard:false})
+  await begin(false,false,fresh)
+  if(!ready||!inGame){leave();return}
+  const world={
+   scene,cam,terrain:ground,colliders:p=>localColliders(islandAt(p),p),surface:p=>tide(p.x,p.z,t),
+   hulls(p){
+    bound(p)
+    if(east(p)||p.y>4)return
+    if(dist(p,S.boat)<12)hullClearance(p,S.boat,.65)
+    for(const b of enemies)if(!b.boss&&dist(p,b)<13)hullClearance(p,b,.65)
+   },
+   places:[...districts.map(d=>({...d,z:d.z+(d.i===8?212:5)})),...isles.map(d=>({...d,z:d.z+(d.i?d.r*.45:-21)}))],
+   draw(p,dt,pack){
+    S.x=p.x;S.z=p.z;S.angle=p.a;grounded=p.y
+    S.clock=pack===2?20.5:pack===1?16.8:10.35
+    hero.position.copy(p);hero.visible=contact.visible=false
+    t+=dt;advanceSea(dt);animateWorld(dt)
+    floatBoat(vessel,S.boat);hull.userData.animate(t,0,0,false)
+    cam.updateMatrixWorld()
+    render(dt)
+   }
+  }
+  sandbox=openSandbox({world,play,muted:()=>opts.muted,toggleSound(){opts.muted=!opts.muted;pref()},exit:leave})
+ }catch(e){
+  console.error(e);document.getElementById('sky')?.remove();leave()
+  panel('Sandbox nicht verfügbar','<p>Die Hauptkarte konnte nicht geladen werden. Öffne das Spiel erneut.</p>','error')
+ }
+}
 async function begin(fresh,coop=false,voyage=null,host=false){
  invincible=false
  close();multi=coop;mode='loading';$('load').hidden=false
@@ -556,7 +597,13 @@ async function begin(fresh,coop=false,voyage=null,host=false){
  $('toast').textContent='';$('hud').hidden=fresh;$('title').hidden=true;inGame=true;ready=true
  face=turnGoal=S.angle;grounded=S.atop?(watch.find(w=>onPlatform(w,S))?.top??ground(S)):ground(S);tour=0;mode=fresh?'intro':'play';$('film').hidden=!fresh
  if(!S.aboard){blockHulls();if(grounded<-.78){grounded=tide(S.x,S.z,t)-.88;swimming=true}}
- visualY=grounded;anim=0;instant=true;syncActor(0);if(fresh)intro(0);animateWorld(.01);view(.01);render(.01)
+ visualY=grounded;anim=0;instant=true;syncActor(0)
+ if(sandbox?.loading){
+  mode='sandbox';$('hud').hidden=true
+  realm.init();hero.visible=contact.visible=false
+  $('load').hidden=true;last=performance.now();return
+ }
+ if(fresh)intro(0);animateWorld(.01);view(.01);render(.01)
  await frame()
  $('load').hidden=true;last=performance.now()
 }
@@ -1904,13 +1951,7 @@ function handle(a){
   hint.textContent='Hafensprache · '+name
   return sound.speak(name)
  }
- if(a==='sandbox'&&!inGame&&!sandbox){
-  $('title').hidden=true
-  try{
-   sandbox=openSandbox({play,muted:()=>opts.muted,toggleSound(){opts.muted=!opts.muted;pref()},exit(){sandbox=null;$('title').hidden=false;menuTitle()}})
-  }catch(e){console.error(e);document.getElementById('sky')?.remove();$('title').hidden=false;panel('Sandbox nicht verfügbar','<p>Öffne das Spiel mit WebGL 2 und Hardwarebeschleunigung.</p>','error')}
-  return
- }
+ if(a==='sandbox'&&!inGame&&!sandbox)return enterSandbox()
  if(a==='workshop'&&!inGame&&!workshop){
   $('title').hidden=true
   try{

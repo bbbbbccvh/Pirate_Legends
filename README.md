@@ -6,6 +6,18 @@
 
 ![Am Wrack mit Blick auf Port Azura](release.jpg)
 
+## Sandbox auf der Hauptkarte
+
+Wähle im Hauptmenü **Sandbox · Modpacks**. Mario ist direkt im Spiel enthalten. Mit **Zum Piraten** wechselst du zu Kapitän Sturmfeder.
+
+**Frei spielen** startet ohne Zeitlimit im Freihafen von Kronhafen. **M** öffnet die Schnellreise zu den neun Stadtvierteln und allen 33 Inseln. An jedem Reiseziel gibt es Münzen und Himmelssteine. Der Abenteuer-Spielstand bleibt getrennt.
+
+**Start** beginnt die gewählte Herausforderung. Sammle fünf Himmelssteine, gewinne das Sonnenrennen oder übernimm in der Geisternacht alle drei Tierarten und erreiche das Sternentor.
+
+Laufe mit **WASD** und springe mit der **Leertaste**. Halte in der Luft **F** und hechte mit **Q** auf die Mütze. **H** zeigt die übrigen Bewegungen. **R** bringt dich zum letzten Fundort, **Umschalt + R** zurück zum Start.
+
+Figur und Mütze © Nintendo. Modellaufbereitung des Ausgangsmaterials von Random Talking Bush und SciresM. Die Spielanimationen und der Parcours gehören zu dieser Umsetzung für Pirate Legends.
+
 ## Eigene Werft
 
 Im Hauptmenü öffnet **Eigene Werft** die Möwenwerft in Kronhafen. Der Modus läuft für eine Person und speichert im Browser getrennt von der Solo-Reise und vom Koop. Nach deinem ersten Auftrag oder Verkauf bekommst du im **Werftbuch** die Urkunde. Dort kannst du die Werft umbenennen und Holzlager, Meisterwerkzeug oder Handelssiegel erwerben.

@@ -7,7 +7,7 @@ const over=(p,b,r=0)=>abs(p.x-b.x)<=b.w*.5+r&&abs(p.z-b.z)<=b.d*.5+r
 const dist=(a,b)=>hypot(a.x-b.x,a.z-b.z)
 export const spirits=['Springkrabbe','Windrochen','Donnerkäfer']
 export function skyMoves(park,mode,fx){
- const {start,platforms}=park
+ const {start,platforms,terrain}=park
  const p={...start,a:0,vx:0,vy:0,vz:0,ground:true,mode:'idle',hearts:3,pet:-1}
  const pets=park.targets.map((a,i)=>({...a,base:{...a},kind:i%3,sleep:0}))
  const hat={on:false},keys=new Set(),pressed=new Set(),gems=new Set(),coins=new Set(),friends=new Set()
@@ -19,7 +19,7 @@ export function skyMoves(park,mode,fx){
  const tap=(...codes)=>codes.some(k=>pressed.has(k))
  const own=()=>pets[p.pet]?.kind
  function floor(at,roof=at.y+.1){
-  let y=0
+  let y=terrain?max(0,terrain(at)):0
   for(const b of platforms)if(over(at,b)&&b.y<=roof&&b.y>y)y=b.y
   return y
  }
@@ -30,10 +30,11 @@ export function skyMoves(park,mode,fx){
  }
  function respawn(home=false){
   if(home)run.checkpoint={...start}
-  Object.assign(p,run.checkpoint,{a:0,vy:0,vx:0,vz:0,pet:-1,ground:true,hearts:3,mode:'idle'})
+  Object.assign(p,run.checkpoint,{a:0,vy:0,vx:0,vz:0,pet:-1,ground:true,hearts:3,mode:'idle',phase:0,blink:0})
   hat.on=false;pole=block=null
   dive=roll=flip=spin=stomp=throwing=skid=stun=queue=wall=kick=0
-  canDive=true;threwAir=bounced=false;blink=1;run.reset=true
+  chain=hop=coyote=inertia=wallLock=ignorePole=recoil=0
+  canDive=true;hadWater=threwAir=bounced=false;blink=1;run.reset=true
  }
  function impulse(v,vel=0,turn=p.a){
   block=pole=null;coyote=queue=dive=roll=stomp=0
@@ -75,6 +76,12 @@ export function skyMoves(park,mode,fx){
    if(h.aim==='down')h.y=b.y+.05
    else h.back=true
   }
+  if(terrain){
+   const y=terrain(h)
+   if(h.aim==='down'&&h.y<y+.06)h.y=y+.06
+   else if(h.aim==='forward'&&h.y>=y-.55)h.y=max(h.y,y+.22)
+   else if(h.y<y)h.back=true
+  }
   if(h.y<.03)h.back=true
  }
  function collect(){
@@ -89,9 +96,11 @@ export function skyMoves(park,mode,fx){
    if(!gems.has(i)&&near(v,1.28)){
     gems.add(i);fx('chest',v,'Himmelsstein · '+gems.size+' / '+park.stars.length)
     const b=platforms.find(b=>over(v,b)&&!b.moving&&abs(b.y-v.y)<2.5)
-    if(b)run.checkpoint={x:v.x,y:b.y+.07,z:v.z}
+    if(b)run.checkpoint={x:v.x,y:b.y,z:v.z}
+    else if(terrain&&terrain(v)>=0)run.checkpoint={x:v.x,y:terrain(v),z:v.z}
    }
   })
+  if(park.free)return
   const met=mode===0?gems.size>=5:mode===1?coins.size>=25:friends.size>=3
   run.unlocked=met
   if(dist(p,park.goal)<2.15&&abs(p.y-park.goal.y)<2.55&&recoil<=0){
@@ -106,10 +115,12 @@ export function skyMoves(park,mode,fx){
    const a=i+run.time*.88
    v.x=v.base.x+sin(a)*.95;v.z=v.base.z+sin(a*2)*.44;v.a=atan2(cos(a),-cos(a*2))
    if(v.sleep>0)continue
+   if(terrain&&dist(p,v)<70)v.y=floor(v,v.base.y+.55)
    if(hat.on&&!hat.back&&dist(v,hat)<1.26&&abs(v.y+.74-hat.y)<1.4){
     p.pet=i;friends.add(v.kind);hat.on=false
     Object.assign(p,{x:v.x,y:v.y+.05,z:v.z,ground:false,vx:0,vy:0,vz:0})
-    p.hearts=3;dive=roll=stomp=0;blink=1.2;block=null
+    p.hearts=3;dive=roll=stomp=flip=spin=throwing=inertia=wall=wallLock=stun=queue=0
+    canDive=true;bounced=threwAir=false;blink=1.2;block=pole=null
     fx('discovery',p,spirits[v.kind]+' übernommen · E zurück');break
    }
    if(dist(p,v)>1.16||abs(p.y-v.y)>.99||p.pet>=0)continue
@@ -126,7 +137,7 @@ export function skyMoves(park,mode,fx){
  function step(dt,yaw){
   if(run.done||run.expired)return
   run.time+=dt
-  if(mode===1&&run.time>=95){run.expired=true;return}
+  if(!park.free&&mode===1&&run.time>=95){run.expired=true;return}
   const bx=block?.x,by=block?.y,bz=block?.z
   park.update(run.time,dt)
   if(block&&p.ground){p.x+=block.x-bx;p.y+=block.y-by;p.z+=block.z-bz}
@@ -135,7 +146,7 @@ export function skyMoves(park,mode,fx){
   kick=dec(kick);throwing=dec(throwing);inertia=dec(inertia);wallLock=dec(wallLock)
   chain=dec(chain);recoil=dec(recoil);ignorePole=dec(ignorePole);skid=dec(skid)
   queue=tap('Space')?.16:dec(queue);coyote=p.ground?.115:dec(coyote)
-  const water=p.y<.09&&!p.ground&&p.vy<2
+  const water=!p.ground&&p.vy<=0&&(terrain?(hadWater||p.y<-.46)&&terrain(p)<(hadWater?-.58:-.75):p.y<.09)
   const crouch=hold('ControlLeft','ControlRight','KeyC','KeyZ')
   const dx=Number(hold('KeyD'))-Number(hold('KeyA')),dz=Number(hold('KeyW'))-Number(hold('KeyS'))
   const move=!!(dx||dz),angle=yaw+atan2(dx,dz)
@@ -161,7 +172,7 @@ export function skyMoves(park,mode,fx){
   const rush=tap('KeyQ')||crouch&&fire
   if(!stun){
    if(own()===2&&fire){roll=.68;inertia=.5;fx('thrust',p,'Panzerstoß')}
-   else if(!rush&&fire)launch('forward')
+   else if(fire&&!crouch)launch('forward')
    else if(tap('KeyI'))launch('up')
    else if(tap('KeyK'))launch('down')
    else if(tap('KeyX'))launch('spin')
@@ -169,7 +180,11 @@ export function skyMoves(park,mode,fx){
     if(p.ground||water){roll=.64;fx('sword',p)}
     else if(canDive){
      canDive=false;stomp=flip=spin=0;dive=.62
-     if(hat.on&&!hat.back&&dist(p,hat)<7.2)p.a=atan2(hat.x-p.x,p.z-hat.z)
+     if(hat.on&&!hat.back&&hat.aim==='forward'&&dist(p,hat)<7.2){
+      // Aim at the landing point, even when both inputs arrive in one frame.
+      const dx=hat.ox+sin(hat.a)*hat.range-p.x,dz=hat.oz-cos(hat.a)*hat.range-p.z
+      if(hypot(dx,dz)>.25)p.a=atan2(dx,-dz)
+     }
      p.vy=1.55;fx('thrust',p,'Hechtsprung')
     }
    }else if(!p.ground&&!water&&tap('ControlLeft','ControlRight','KeyC','KeyZ')&&!dive&&!stomp){
@@ -209,11 +224,11 @@ export function skyMoves(park,mode,fx){
    p.vx=approach(p.vx,move?sin(angle)*target:0,k)
    p.vz=approach(p.vz,move?-cos(angle)*target:0,k)
   }
-  if(water&&!hadWater){fx('splash',p);canDive=true;stomp=dive=0;bounced=threwAir=false}
-  if(water&&p.vy<=0){p.vy=0;p.y=-.67+.12*sin(run.time*4)}
+  if(water&&!hadWater){fx('splash',p);canDive=true;stomp=dive=roll=flip=inertia=0;bounced=threwAir=false}
+  if(water&&p.vy<=0){p.vy=0;p.y=(park.surface?.(p)??0)-.67+.07*sin(run.time*4)}
   else if(!stomp)p.vy=glide?max(-2.2,p.vy-5*dt):max(-35,p.vy-dt*(dive?18:27))
-  hadWater=water
-  const prev=p.y,was=p.ground
+  hadWater=water&&p.vy<=0
+  const prev=p.y,was=p.ground,oldX=p.x,oldZ=p.z
   wall=dec(wall);p.ground=false;block=null
   const body=roll||dive||crouch&&was?1.03:1.87
   for(const key of ['x','z']){
@@ -227,6 +242,22 @@ export function skyMoves(park,mode,fx){
     nx=key==='x'?side:0;nz=key==='z'?side:0;wall=.14;dive=roll=0
    }
   }
+  let land=-Infinity
+  if(terrain){
+   let hit=park.resolve?.(p,prev,body)
+   land=terrain(p)
+   // A steep height discontinuity is a wall, not a free teleport onto a cliff.
+   if(land>prev+1.5){
+    const dx=oldX-p.x,dz=oldZ-p.z,d=hypot(dx,dz)
+    if(d>.0001)hit={nx:dx/d,nz:dz/d}
+    p.x=oldX;p.z=oldZ;land=terrain(p)
+   }
+   if(hit){
+    nx=hit.nx;nz=hit.nz
+    const into=min(0,p.vx*nx+p.vz*nz)
+    p.vx-=into*nx;p.vz-=into*nz;wall=.14;dive=roll=0
+   }
+  }
   if(wall&&move&&p.vy<0&&!stomp&&!water)p.vy=max(p.vy,-4.5)
   p.y+=p.vy*dt
   for(const b of platforms)if(over(p,b,.23)){
@@ -234,6 +265,14 @@ export function skyMoves(park,mode,fx){
     p.y=b.y;p.ground=true;block=b
    }else if(b.bottom!=null&&prev+body<=b.bottom&&p.y+body>b.bottom&&p.vy>0){
     p.y=b.bottom-body;p.vy=0
+   }
+  }
+  // Follow downhill slopes without alternating between jumping and landing.
+  // Leave the seabed free so swimmers can surface and climb back onto shore.
+  if(land>=(water?-.58:-.75)&&(!block||land>block.y)){
+   const reach=was?min(.38,.04+hypot(p.x-oldX,p.z-oldZ)*1.6):0
+   if(p.y<=land+reach){
+    p.y=land;block=null;p.ground=p.vy<=0
    }
   }
   fly(dt)
@@ -253,10 +292,10 @@ export function skyMoves(park,mode,fx){
    canDive=true;bounced=threwAir=false
   }
   creatures(dt,prev);collect()
-  p.mode=stun?'stun':stomp?'pound':dive?'dive':roll?'roll':flip?'flip':spin?'spin':throwing?'throw':glide?'glide':water?'swim':wall&&!p.ground&&p.vy<0?'wall':!p.ground?'jump':crouch?'crouch':move?'run':'idle'
+  p.mode=stun?'stun':stomp?'pound':dive?'dive':roll?'roll':flip?'flip':spin?'spin':throwing?'throw':glide?'glide':hadWater&&!p.ground?'swim':wall&&!p.ground&&p.vy<0?'wall':!p.ground?'jump':crouch?'crouch':move?'run':'idle'
   p.phase=clamp(1-(dive?dive/.62:roll?roll/.64:flip?flip/.79:spin?spin/.45:throwing?throwing/.26:0),0,1)
   p.blink=blink
-  if(hypot(p.x,p.z)>195||p.y< -6)respawn()
+  if((!terrain&&hypot(p.x,p.z)>195)||p.y< -6||!Number.isFinite(p.x+p.y+p.z))respawn()
   pressed.clear()
  }
  return Object.assign(run,{floor,respawn,step})

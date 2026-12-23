@@ -1,93 +1,41 @@
 import * as T from 'three'
-import {unzipSync} from 'three/addons/libs/fflate.module.js'
+import {unzlibSync} from 'three/addons/libs/fflate.module.js'
 
-// Optional, user-supplied SMD rig. No artwork is fetched or uploaded.
+import costume from './costume.bin'
+// Game-ready rig compiled from the supplied model. © Nintendo.
+// Model extraction by Random Talking Bush & SciresM.
 const {PI,sin,cos,min,max,exp,abs}=Math
 const clip=x=>min(1,max(0,x))
-const parts=['Mario','Mario_Cap','Mario_Hair','MarioCapThrow','Mario_LEyelidClose','Mario_REyelidClose']
-const colors=['Body','Hand','Face','Hair','HairFace','Eye','EyeBall','EyePupil','Cap']
-const filesNeeded=new Set([...parts.map(k=>k+'.SMD'),...colors.map(k=>'Mario'+k+'_alb.png')])
-function unzipSkin(bytes){
- const fail=()=>{throw Error('Die ZIP enthält kein passendes SMD-Modell mit Texturen.')}
- if(!(bytes instanceof Uint8Array)||bytes.length>48*1024*1024)fail()
- let n=0
- const names=new Set()
- const selected=unzipSync(bytes,{filter:entry=>{
-  const name=entry.name.split('/').pop()
-  if(!filesNeeded.has(name)||entry.name.includes('Hack Start')||names.has(name))return false
-  names.add(name)
-  n+=entry.originalSize
-  if(n>16*1024*1024)fail()
-  return true
- }})
- const files=new Map(Object.keys(selected).map(k=>[k.split('/').pop(),selected[k]]))
- if(files.size!==filesNeeded.size)fail()
- return files
-}
-
-function rigFrom(lines,container){
- const bones=[],start=lines.indexOf('time 0')+1
- const joints=lines.indexOf('end')-2
- if(joints<85||joints>130||start<1)throw Error('Skelett unvollständig.')
- for(let i=0;i<joints;i++){
-  const row=lines[i+2].match(/"(.*?)"\s+(-?\d+)/)
-  const [,x,y,z,rx,ry,rz]=lines[start+i].trim().split(/\s+/).map(Number)
-  const b=new T.Bone()
-  b.name=row[1];b.position.set(x,y,z);b.rotation.set(rx,ry,rz,'ZYX')
-  const parent=+row[2]
-  ;(parent<0?container:bones[parent]).add(b)
-  bones.push(b)
- }
- container.updateMatrixWorld(true)
- return new T.Skeleton(bones)
-}
-
-// Triangles carry up to four weighted bone links per corner. Each source
-// surface has a draw range, including the alpha-tested pupil layer.
-function surface(lines,mats,skeleton){
- const start=lines.indexOf('triangles')+1
- if(start<=0||lines.length>70000)throw Error('Ungültige SMD-Geometrie.')
- const geo=new T.BufferGeometry(),pos=[],normal=[],uv=[],indices=[],weights=[],refs=[]
- let last,group
- for(let i=start;i<lines.length&&lines[i]!=='end';i+=4){
-  const key=lines[i]
-  if(key!==last){
-   const mat=mats.get(key)
-   if(!mat)throw Error('Fehlende Textur im Archiv.')
-   group={start:pos.length/3,count:0,materialIndex:refs.length}
-   refs.push(mat);geo.groups.push(group);last=key
+export async function loadSkin(){
+ const bytes=unzlibSync(costume),size=new DataView(bytes.buffer,bytes.byteOffset).getUint32(0,true)
+ const [joints,parts,images]=JSON.parse(new TextDecoder().decode(bytes.subarray(4,4+size)))
+ const offset=bytes.byteOffset+4+Math.ceil(size/4)*4
+ const array=(type,[start,length])=>new type(bytes.buffer,offset+start,length/type.BYTES_PER_ELEMENT)
+ const mats=new Map()
+ function rigFrom(container){
+  const bones=[]
+  for(const [name,parent,x,y,z,rx,ry,rz] of joints){
+   const b=new T.Bone()
+   b.name=name;b.position.set(x,y,z);b.rotation.set(rx,ry,rz,'ZYX')
+   ;(parent<0?container:bones[parent]).add(b);bones.push(b)
   }
-  group.count+=3
-  for(let j=1;j<=3;j++){
-   const v=lines[i+j].trim().split(/\s+/).map(Number)
-   if(v.length<9||v.length>18||!v.every(Number.isFinite))throw Error('Unvollständige SMD-Daten.')
-   pos.push(v[1],v[2],v[3]);normal.push(v[4],v[5],v[6]);uv.push(v[7],v[8])
-   if(!skeleton)continue
-   const links=v[9]||0
-   for(let b=0;b<4;b++){
-    const index=b<links?v[10+b*2]:!links&&!b?v[0]:0
-    if(!skeleton.bones[index])throw Error('Ungültige Knochenbindung.')
-    indices.push(index);weights.push(b<links?v[11+b*2]:!links&&!b?1:0)
-   }
-  }
+  container.updateMatrixWorld(true)
+  return new T.Skeleton(bones)
  }
- geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
- geo.setAttribute('normal',new T.Float32BufferAttribute(normal,3))
- geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
- if(!skeleton)return new T.Mesh(geo,refs)
- geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(indices,4))
- geo.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4))
- const mesh=new T.SkinnedMesh(geo,refs)
- mesh.normalizeSkinWeights();mesh.bind(skeleton,new T.Matrix4())
- mesh.frustumCulled=false;mesh.castShadow=true
- return mesh
-}
-
-export async function loadSkin(bytes){
- const files=unzipSkin(bytes),mats=new Map(),decoder=new TextDecoder()
- const lines=name=>decoder.decode(files.get(name+'.SMD')).trim().split(/\r?\n/)
- const model=new T.Group(),hat=new T.Group(),root=new T.Group(),rig=new T.Group(),body=lines('Mario')
- const skeleton=rigFrom(body,rig)
+ function surface(name,skin){
+  const [groups,index,pos,nor,uv,bones,weights]=parts[name],geo=new T.BufferGeometry(),refs=[]
+  const attr=(name,type,chunk,n,norm=false)=>geo.setAttribute(name,new T.BufferAttribute(array(type,chunk),n,norm))
+  geo.setIndex(new T.BufferAttribute(array(Uint16Array,index),1))
+  attr('position',Float32Array,pos,3);attr('normal',Int16Array,nor,3,true);attr('uv',Float32Array,uv,2)
+  for(const [key,start,count] of groups){geo.addGroup(start,count,refs.length);refs.push(mats.get(key))}
+  if(!skin)return new T.Mesh(geo,refs)
+  attr('skinIndex',Uint8Array,bones,4);attr('skinWeight',Uint16Array,weights,4,true)
+  const mesh=new T.SkinnedMesh(geo,refs)
+  mesh.bind(skin,new T.Matrix4());mesh.frustumCulled=false;mesh.castShadow=true
+  return mesh
+ }
+ const model=new T.Group(),hat=new T.Group(),root=new T.Group(),rig=new T.Group()
+ const skeleton=rigFrom(rig)
  function dispose(){
   model.removeFromParent();hat.removeFromParent()
   skeleton.dispose()
@@ -95,23 +43,21 @@ export async function loadSkin(bytes){
   for(const m of mats.values()){m.map.image.close?.();m.map.dispose();m.dispose()}
  }
  try{
-  for(const name of colors){
-   const key='Mario'+name+'_alb.png',buf=files.get(key)
-   const header=new DataView(buf.buffer,buf.byteOffset,buf.byteLength)
-   if(header.getUint32(0)!==0x89504e47||header.getUint32(16)>1024||header.getUint32(20)>1024)throw Error('Ungültige Textur.')
+  for(const [key,chunk] of Object.entries(images)){
+   const buf=array(Uint8Array,chunk)
    const img=await createImageBitmap(new Blob([buf],{type:'image/png'}),{imageOrientation:'flipY',premultiplyAlpha:'none'})
    const map=new T.Texture(img)
    map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping;map.needsUpdate=true
-   const pupil=name==='EyePupil'
+   const pupil=key==='MarioEyePupil_alb.png'
    mats.set(key,new T.MeshStandardMaterial({map,roughness:.83,alphaTest:pupil?.25:0,
     polygonOffset:pupil,polygonOffsetFactor:-1,polygonOffsetUnits:-2}))
   }
-  const main=surface(body,mats,skeleton)
-  const cap=surface(lines('Mario_Cap'),mats,skeleton),hair=surface(lines('Mario_Hair'),mats,skeleton)
+  const main=surface('Mario',skeleton)
+  const cap=surface('Mario_Cap',skeleton),hair=surface('Mario_Hair',skeleton)
   const lids=new T.Group()
-  for(const side of ['L','R'])lids.add(surface(lines('Mario_'+side+'EyelidClose'),mats,skeleton))
+  for(const side of ['L','R'])lids.add(surface('Mario_'+side+'EyelidClose',skeleton))
   rig.add(main,cap,hair,lids)
-  const flying=surface(lines('MarioCapThrow'),mats)
+  const flying=surface('MarioCapThrow')
   flying.geometry.center()
   flying.rotation.set(-PI/2,PI,0,'YXZ')
   flying.scale.setScalar(1.55/104);flying.castShadow=true;hat.add(flying)
@@ -119,10 +65,50 @@ export async function loadSkin(bytes){
   rig.rotation.x=-PI/2;rig.position.y=-58.5
   orient.rotation.y=PI;orient.scale.setScalar(scale)
   model.add(orient);orient.add(root);root.add(rig)
-  const pose=motion(root,skeleton,lids,cap,hair)
+  const animate=motion(root,skeleton,lids,cap,hair)
+  const pose=groundedPose(model,orient,animate,[main,cap,hair])
   pose(0,0,{})
   return {model,hat,pose,dispose}
  }catch(e){dispose();throw e}
+}
+
+// Sample the silhouette of each body region once. While rolling the cap or a
+// glove can be the lowest point, so anchoring only the boots clips the head.
+function groundedPose(model,orient,animate,meshes){
+ const pt=new T.Vector3(),directions=Array.from({length:24},(_,i)=>[cos(i*PI/12),sin(i*PI/12)])
+ const samples=meshes.map(mesh=>{
+  const {position,skinIndex}=mesh.geometry.attributes
+  const regions=new Map()
+  for(let i=0;i<position.count;i++){
+   const name=mesh.skeleton.bones[skinIndex.getX(i)].name
+   const region=name.match(/^(?:Toe|Foot|Leg)(L|R)/)?.[1]||(/Hand|Finger|Thumb/.test(name)?'glove':'body')
+   if(!regions.has(region))regions.set(region,directions.map(()=>({d:-Infinity,i:0})))
+   const r=regions.get(region),y=position.getY(i),z=position.getZ(i)
+   for(let j=0;j<directions.length;j++){
+    const d=y*directions[j][0]+z*directions[j][1]
+    if(d>r[j].d){r[j].d=d;r[j].i=i}
+   }
+  }
+  return {mesh,indices:[...new Set([...regions.values()].flat().map(x=>x.i))]}
+ })
+ return (t,dt,state)=>{
+  animate(t,dt,state)
+  if(state.ground===false){orient.position.y*=exp(-dt*20);return}
+  const before=orient.position.y
+  orient.position.y=0
+  model.updateMatrixWorld(true)
+  let low=Infinity
+  for(const {mesh,indices} of samples)if(mesh.visible){
+   for(const i of indices){
+    mesh.getVertexPosition(i,pt).applyMatrix4(mesh.matrixWorld)
+    low=min(low,pt.y)
+   }
+  }
+  const floor=model.matrixWorld.elements[13]-low+.009
+  // Keep the short airborne phase of a running stride.
+  const target=floor+(state.mode==='run'?min(.075,max(0,-floor)*.52):0)
+  orient.position.y=state.mode==='roll'?floor+.01:max(floor,target+(before-target)*exp(-dt*28))
+ }
 }
 
 // Conjugate rotations through each joint's own reference axes. This keeps
@@ -134,27 +120,30 @@ function motion(root,skeleton,lids,cap,hair){
   const basis=new T.Quaternion().setFromRotationMatrix(skeleton.boneInverses[i]).invert().premultiply(upright)
   joints.set(bone.name,{bone,right:basis,left:bone.quaternion.clone().multiply(basis.clone().invert())})
  }
- let stride=0,blend=1,first=true,modeWas=''
+ let stride=0,blend=1,first=true,modeWas='',stroke=0,climbStep=0
  function turn(name,x=0,y=0,z=0){
   const j=joints.get(name)
   if(!j)return
   q.setFromEuler(e.set(x,y,z,'XYZ')).multiply(j.right).premultiply(j.left)
   j.bone.quaternion.slerp(q,blend)
  }
- return function pose(t,dt,{speed=0,vy=0,ground=true,mode='idle',phase=0,hasHat=true}={}){
+ return function pose(t,dt,{speed=0,vy=0,ground=true,mode='idle',phase=0,hasHat=true,climbDelta=0}={}){
   const u=clip(phase),walk=clip(speed/7),onFoot=ground&&['idle','run','throw'].includes(mode)
   const running=onFoot&&speed>.18,jump=mode==='jump'||(!ground&&['run','idle'].includes(mode))
   const dive=mode==='dive',roll=mode==='roll',pound=mode==='pound',swim=mode==='swim'
   const crouch=mode==='crouch',spin=mode==='spin',throwing=mode==='throw',flip=mode==='flip'
-  const hurt=mode==='stun',wall=mode==='wall',glide=mode==='glide'
+  const hurt=mode==='stun',wall=mode==='wall',glide=mode==='glide',climb=mode==='climb'
   const wave=sin(t*3.4),fall=clip(.43-vy*.085)
-  stride=(stride+dt*(6.4+min(speed,12)*1.44))%(2*PI)
+  if(running)stride=(stride+dt*(4.4+min(speed,13.5)*1.32))%(2*PI)
+  if(swim)stroke=(stroke+dt*(3.25+min(speed,9)*.58))%(2*PI)
+  if(climb)climbStep+=climbDelta*2.85
+  const paddle=clip(speed/4.5)
   const cycle=running?sin(stride)*walk:0
   blend=first?1:1-exp(-dt*(throwing||roll?31:21))
   cap.visible=hasHat;hair.visible=!hasHat
   lids.visible=hurt||t%3.87>3.74
-  let lean=dive?1.34:swim?1.27:wall?-.21:hurt?-.42:0
-  const drop=roll?-2:pound?-6:crouch?-17:swim?-12:running?(abs(cycle)*5-2)*walk:wave*.74
+  let lean=dive?1.34:swim?.34+.81*paddle:wall||climb?-.21:hurt?-.42:0
+  const drop=roll?-2:pound?-6:crouch?-17:swim?-14+5*paddle+2*cos(stroke*2):running?(abs(cycle)*5-2)*walk:wave*.74
   let turnAngle=0
   if(roll||flip)lean=2*PI*u
   if(spin)turnAngle=2*PI*u
@@ -169,10 +158,10 @@ function motion(root,skeleton,lids,cap,hair){
   if(!spin)root.rotation.y*=1-blend
   root.position.y+=(58.5+drop-root.position.y)*blend
   const forward=crouch?.65:roll||pound?.52:dive||swim?-.12:jump?.08:running?.28*walk:.045
-  const twist=throwing?1.28*sin(PI*(u-.2)):cycle*.29
+  const twist=throwing?1.16*sin(PI*(u-.2))*(1-u*u):swim?.22*sin(stroke)*paddle:climb?.17*cos(climbStep):cycle*.29
   turn('Spine1',forward*.58,twist*.42,0)
   turn('Spine2',forward*.42,twist*.58,running?-.056*cycle:.018*wave)
-  turn('Head',dive||swim?-.7:crouch?-.36:roll?.38:-forward*.75+.026*wave,-.64*twist+.04*sin(t*1.7),-.03*wave)
+  turn('Head',dive?-.7:swim?-.25-.55*paddle:crouch?-.36:roll?.38:-forward*.75+.026*wave,-.64*twist+.04*sin(t*1.7),-.03*wave)
   turn('Hip',0,-cycle*.22)
   for(const s of [-1,1]){
    const side=s===1?'L':'R',c=s*cycle
@@ -191,13 +180,18 @@ function motion(root,skeleton,lids,cap,hair){
     swing=pound?1.75:roll||flip?.65:-.72;lower=pound?.68:.88;elbow=.51;hand=.88
    }
    if(dive||swim||glide){
-    const kick=swim?.48*s*sin(t*11):0
+    const kick=swim?.46*s*sin(2*stroke):0
     thigh=.28+kick;knee=.31-kick*.5;foot=.2
-    swing=glide?.08:swim?2.36+.6*sin(t*7):2.78
-    lower=glide?.12:swim?.86+.46*cos(t*7):1.23;elbow=.2;hand=.05
+    swing=glide?.08:swim?.66+1.05*paddle+(.38+.81*paddle)*s*sin(stroke):2.78
+    lower=glide?.12:swim?.74+.47*s*cos(stroke):1.23;elbow=.2;hand=.05
    }
    if(spin||hurt){lower=.04;elbow=.13;swing=0;hand=.18}
    if(wall){thigh=-.89-.58*s;knee=1.2;foot=-.55;swing=1.55+s*.52;lower=1.25;elbow=.28;hand=.13}
+   if(climb){
+    const reach=s*sin(climbStep)
+    thigh=-1.24+.44*reach;knee=1.05-.3*reach;foot=-thigh-knee
+    swing=1.57+.56*reach;lower=1.44;elbow=.62;hand=.76
+   }
    if(throwing){
     if(s<0){swing=2.7-2.85*u;lower=1.36-u;elbow=.44;hand=clip(.85-u*3)}
     else{swing=-.59;lower=.55;elbow=.45}
